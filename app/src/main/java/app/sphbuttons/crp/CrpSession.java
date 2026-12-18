@@ -518,8 +518,9 @@ public final class CrpSession {
     /** Sets the volume directly (protocol 4.1). */
     public boolean setVolume(int v) throws IOException {
         if (!isStarted() || !atLeast(4, 1)) return false;
-        send(Frame.of(0x20, 0x00, 0x0B, Math.max(0, v)));
-        volume = v;
+        int level = Math.max(0, Math.min(v, maxVolume > 0 ? maxVolume : 0xFF));
+        send(Frame.of(0x20, 0x00, 0x0B, level));
+        volume = level;
         return true;
     }
 
