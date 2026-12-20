@@ -402,6 +402,15 @@ fun SettingsScreen(a: MainActivity, initialCrash: String?) {
                         }
                     }
                 }
+                "stereo_settings" -> item {
+                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        StereoSettingsGroups { title, content ->
+                            SettingsGroup(title) {
+                                Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { content() }
+                            }
+                        }
+                    }
+                }
                 "voice" -> item { VoiceGroup() }
                 "messages" -> item { MessagesGroup() }
                 "buttons" -> {
@@ -413,6 +422,7 @@ fun SettingsScreen(a: MainActivity, initialCrash: String?) {
                 }
                 "stereo" -> {
                     item { StereoGroup() }
+                    item { ProfileGroup() }
                     item { ConnectionGroup() }
                 }
                 "setup" -> item { SetupGroup(a) }
@@ -470,6 +480,7 @@ val SETTINGS_PAGES = listOf(
     SettingsPage("apps", "Your apps", R.drawable.ic_apps, "Navigation, music, custom app, home address, favorite"),
     SettingsPage("music", "Music", R.drawable.ic_music_note, "Which app is followed, stereo source"),
     SettingsPage("sound", "Stereo sound", R.drawable.ic_tune, "Equalizer, fader and balance, loudness, volume"),
+    SettingsPage("stereo_settings", "Stereo settings", R.drawable.ic_radio, "Sound FX, illumination, radio, system: as in Smart Sync"),
     SettingsPage("voice", "Voice", R.drawable.ic_mic, "Microphone and assistant"),
     SettingsPage("messages", "Messages", R.drawable.ic_chat, "Alerts, reading aloud, auto-reply"),
     SettingsPage("buttons", "Stereo buttons", R.drawable.ic_dialpad, "What each button does"),
@@ -776,6 +787,25 @@ fun MessagesGroup() = SettingsGroup("Messages", "Works with texting and chat app
     SwitchRow("Switch the stereo to its speech source while reading", "reading_source", true)
     SwitchRow("Auto-reply while driving", "auto_reply", false, "Once per person per drive, never to group chats")
     TextPref("Auto-reply text", "auto_reply_text", supporting = "Blank for \u201C${AutoReply.DEFAULT_TEXT}\u201D")
+}
+
+@Composable
+fun ProfileGroup() {
+    observeApp()
+    val c = LocalContext.current
+    var shown by remember { mutableStateOf(0) }
+    val summary = remember(shown, AppLog.state) { Profile.summary(c) }
+    SettingsGroup("Settings profile", "Keeps your settings when the car turns off: the app saves them as they change (in the app or on the stereo) and sets them again each time the stereo connects. Radio presets can't be included; the stereo keeps those itself.") {
+        SwitchRow("Restore settings on connect", Profile.KEY_ON, true, summary)
+        SwitchRow("Stereo volume", Profile.KEY_VOLUME, true, "Needs a stereo that reports its volume (protocol 4.1)")
+        SwitchRow("Sound", Profile.KEY_SOUND, true, "Equalizer and custom bands, fader/balance, subwoofer, bass boost, loudness, sound retriever")
+        SwitchRow("Phone call and music volume", Profile.KEY_PHONE, true, "The phone's own volume while it plays through the stereo")
+        ClickRow("Forget saved settings", "The next connection saves the stereo's settings as they are then") {
+            Profile.forget(c)
+            shown++
+            Toast.makeText(c, "Saved settings forgotten", Toast.LENGTH_SHORT).show()
+        }
+    }
 }
 
 @Composable

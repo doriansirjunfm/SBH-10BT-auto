@@ -131,6 +131,26 @@ Equalizer presets: 0 super bass, 1 powerful, 2 natural, 3 vocal, 10 flat, 11 cus
 16 dynamic (others are regional). The "other" set is super bass, powerful, dynamic, natural, vocal, vivid,
 custom 1, custom 2, flat. The 13 band labels (50 Hz ... 12.5 kHz) are assumed, not read from the stereo.
 
+## All other settings (Smart Sync's settings screens; used since 0.10)
+
+Read `34 TT req` → reply `35 TT (E0 | req & 1F)`; after a change the stereo sends `35 TT notif` (no ack).
+Change `22 ST sd [prefix..., value]`. The full table (about 70 settings, with value positions, ranges and option
+codes) is `app/src/main/java/app/sphbuttons/crp/StereoSettings.java`. Groups and their packet types:
+
+| Group | Read type | Change type | Examples |
+|---|---|---|---|
+| System | `34 00 80-8D` | `22 00 00-0D` | beep, mute/attenuate, power save, BT audio, AUX, app auto start, steering remote, display off, distance unit |
+| Sound and speakers | `34 01 83-91` | `22 01 04-21` | subwoofer phase, listening position, time alignment, auto EQ, ALC, SLA, beat blaster, speaker levels `[speaker, level]` |
+| Illumination | `34 02 80-8E` | `22 02 00-0D` | colour (key/display `[target, colour]`, common), phone and message colours, dimmer, brightness `[min, max, current]` |
+| Radio functions | `34 04 80` → `[source, BSM, local, FM, REG, TA, AF, news, alarm, PCH]` | `22 04 00 [source, function, value]` | local 0-4, FM music/standard/talk, TA, AF, BSM (function 0), PTY search (function 9) |
+| Parking sensor | `34 05 8x` | `22 06 0x` | |
+| Navigation voice | `34 06 8x` | `22 07 0x` | |
+| Initial | `34 07 80-85` | `22 08 00-05` | FM/AM step, rear output, menu language, DAB antenna |
+| Phone | `34 08 80-81` | `22 05 04-05` | auto answer, auto pairing |
+| Sound FX | `34 09 80-85` | `22 09 00-05` | Super Todoroki 0-3, small car TA `[type, seat, 4 steps]`, live simulation `[field, effect]`, karaoke, mic volume, vocal cancel |
+
+Notification d0s mostly equal `req & 1F`; illumination's are one lower from dimmer on (dimmer 03, brightness 04 ...).
+
 ## Radio and the stereo's keys
 
 - **Keys** `20 00 00 [code]` (DEVICE_CONTROL_COMMAND): 0 band, 2 preset up, 3 preset down, 4 tune up one step,

@@ -239,6 +239,7 @@ public class CrpService extends Service {
                     String what = st == BluetoothHeadset.STATE_AUDIO_CONNECTED ? "OPEN (stereo mic and speakers in use)"
                             : st == BluetoothHeadset.STATE_AUDIO_DISCONNECTED ? "closed (phone mic in use)" : "connecting";
                     AppLog.add("Bluetooth voice link: " + what);
+                    if (st == BluetoothHeadset.STATE_AUDIO_CONNECTED) main.postDelayed(() -> Profile.callAudioOpened(c), 700);
                     break;
                 }
                 case AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED: {
@@ -497,12 +498,17 @@ public class CrpService extends Service {
 
                 @Override
                 public void onStereoStateChanged() {
+                    Profile.save(CrpService.this, session);
                     AppLog.notifyWatchers();
                 }
 
                 @Override
                 public void onAudioAvailable(CrpSession s) {
-                    Hub.send("Sound settings", CrpSession::requestAudioSettings);
+                    Hub.send("Sound settings", x -> {
+                        x.requestAudioSettings();
+                        Profile.restoreSound(CrpService.this, x);
+                    });
+                    Hub.send("Stereo settings", CrpSession::requestAllSettings);
                 }
 
                 @Override
@@ -511,7 +517,13 @@ public class CrpService extends Service {
                     // car mode first, so anything that sees the session connected also sees car mode on
                     CarMode.onStereoConnected(CrpService.this);
                     Hub.session = started;
-                    Hub.send("Sound settings", CrpSession::requestAudioSettings);
+                    Hub.send("Volume restore", x -> Profile.restoreVolume(CrpService.this, x));
+                    Hub.send("Sound settings", x -> {
+                        x.requestAudioSettings();
+                        Profile.restoreSound(CrpService.this, x);
+                    });
+                    main.post(() -> Profile.startWatchingVolume(CrpService.this));
+                    Hub.send("Stereo settings", CrpSession::requestAllSettings);
                     MediaBridge.refresh();
                     if (!MediaBridge.hasAccess(CrpService.this)) {
                         AppLog.add("Tip: allow notification access so music and messages work with the stereo");
@@ -526,6 +538,7 @@ public class CrpService extends Service {
         } finally {
             boolean wasStarted = Hub.session != null;
             Hub.session = null;
+            Profile.sessionEnded(this);
             session = null;
             if (wasStarted) {
                 if (conn instanceof BluetoothSocket && !stopping && Actions.prefs(this).getBoolean("quit_on_disconnect", true)) {

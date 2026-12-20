@@ -940,6 +940,12 @@ private fun StereoPanel() {
             CardHeader(R.drawable.ic_tune, "Sound")
             SoundControls()
         }
+        StereoSettingsGroups { title, content ->
+            CarCard {
+                CardHeader(R.drawable.ic_settings, title)
+                content()
+            }
+        }
     }
 }
 

@@ -18,9 +18,17 @@ whatever apps you already use:
   (frequency, station name, tune, seek, presets, band) and sound settings (equalizer presets and the
   13-band custom EQ, fader/balance, bass boost, loudness, sound retriever, subwoofer), decoded from Smart
   Sync. Only what the stereo reports it supports is shown.
+- All of Smart Sync's stereo settings (Settings > Stereo settings, and the car screen's Stereo panel):
+  Sound FX (Super Todoroki, small car time alignment, live simulation, karaoke), illumination colours,
+  dimmer and brightness, radio functions (local, TA, AF, regional, BSM, PTY search), system options, phone,
+  speaker setup. The app asks the stereo for all of them and shows the ones it answers.
 - Nothing runs between drives (by default): Android wakes the app when the phone's Bluetooth connects to the
   stereo, and it stops again when the stereo goes, so there is no notification while you're away from the car.
   This needs the app's battery limits off; otherwise a "tap to connect" notification appears instead.
+- A settings profile: the stereo's volume and sound settings (EQ and custom bands, fader/balance, subwoofer,
+  bass boost, loudness, sound retriever) and the phone's call and music volume are saved as they change and set
+  again each time the stereo connects, so turning the car off resets nothing. Radio presets can't be written
+  over the protocol; if the stereo forgets those, check that its yellow (memory) wire has constant 12 V.
 - Each stereo button can have a double-press action as well as a hold (the stereo times holds itself).
 - When the stereo's Bluetooth disconnects, the app closes its screens at once, and comes back by itself
   the next time the stereo connects.
