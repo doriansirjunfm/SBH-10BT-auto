@@ -402,6 +402,15 @@ fun SettingsScreen(a: MainActivity, initialCrash: String?) {
                         }
                     }
                 }
+                "stereo_settings" -> item {
+                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        StereoSettingsGroups { title, content ->
+                            SettingsGroup(title) {
+                                Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { content() }
+                            }
+                        }
+                    }
+                }
                 "voice" -> item { VoiceGroup() }
                 "messages" -> item { MessagesGroup() }
                 "buttons" -> {
@@ -471,6 +480,7 @@ val SETTINGS_PAGES = listOf(
     SettingsPage("apps", "Your apps", R.drawable.ic_apps, "Navigation, music, custom app, home address, favorite"),
     SettingsPage("music", "Music", R.drawable.ic_music_note, "Which app is followed, stereo source"),
     SettingsPage("sound", "Stereo sound", R.drawable.ic_tune, "Equalizer, fader and balance, loudness, volume"),
+    SettingsPage("stereo_settings", "Stereo settings", R.drawable.ic_radio, "Sound FX, illumination, radio, system: as in Smart Sync"),
     SettingsPage("voice", "Voice", R.drawable.ic_mic, "Microphone and assistant"),
     SettingsPage("messages", "Messages", R.drawable.ic_chat, "Alerts, reading aloud, auto-reply"),
     SettingsPage("buttons", "Stereo buttons", R.drawable.ic_dialpad, "What each button does"),

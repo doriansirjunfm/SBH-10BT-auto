@@ -508,6 +508,7 @@ public class CrpService extends Service {
                         x.requestAudioSettings();
                         Profile.restoreSound(CrpService.this, x);
                     });
+                    Hub.send("Stereo settings", CrpSession::requestAllSettings);
                 }
 
                 @Override
@@ -522,6 +523,7 @@ public class CrpService extends Service {
                         Profile.restoreSound(CrpService.this, x);
                     });
                     main.post(() -> Profile.startWatchingVolume(CrpService.this));
+                    Hub.send("Stereo settings", CrpSession::requestAllSettings);
                     MediaBridge.refresh();
                     if (!MediaBridge.hasAccess(CrpService.this)) {
                         AppLog.add("Tip: allow notification access so music and messages work with the stereo");

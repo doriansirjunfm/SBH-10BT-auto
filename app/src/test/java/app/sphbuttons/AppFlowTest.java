@@ -40,6 +40,7 @@ import java.util.function.BooleanSupplier;
 
 import app.sphbuttons.crp.AudioState;
 import app.sphbuttons.crp.CrpSession;
+import app.sphbuttons.crp.StereoSettings;
 import app.sphbuttons.crp.TunerState;
 import app.sphbuttons.crp.Frame;
 import app.sphbuttons.ui.AppState;
@@ -395,6 +396,52 @@ public class AppFlowTest {
         Hub.send("test", s -> s.setFaderBalance(2, -3));
         waitFor("fader/balance on the stereo", () -> stereo.fader == 2 && stereo.balance == -3);
         waitFor("and back in the app", () -> a.fader == 2 && a.balance == -3);
+    }
+
+    @Test
+    public void allStereoSettingsAreReadAndChanged() throws Exception {
+        soundFxOnly = true;
+        connectStereo();
+        StereoSettings st = Hub.session.settings;
+        waitFor("settings answered", () -> st.value("radio_af") != null && st.value("beep") != null);
+        assertEquals(1, st.value("super_todoroki").current);
+        assertEquals(2, st.value("small_car_ta").current);
+        assertEquals(9, st.value("common_color").current);
+        assertEquals(20, st.value("brightness").current);
+        assertEquals(40, st.value("brightness").max);
+        assertEquals(1, st.value("radio_ta").current);
+        assertEquals(0, st.value("radio_reg").current);
+        assertTrue(st.hasGroup(StereoSettings.SOUND_FX));
+        assertTrue(st.hasGroup(StereoSettings.ILLUMINATION));
+        assertTrue(st.hasGroup(StereoSettings.RADIO));
+        assertTrue(st.hasGroup(StereoSettings.SYSTEM));
+        assertTrue("not answered: not shown", !st.hasGroup(StereoSettings.PHONE));
+        assertNull(st.value("key_color"));
+        assertTrue("radio actions shown with the group",
+                st.shown(StereoSettings.RADIO).contains(StereoSettings.find("radio_bsm")));
+
+        change("super_todoroki", 3);
+        waitFor("Super Todoroki on the stereo and back", () -> st.value("super_todoroki").current == 3
+                && java.util.Arrays.equals(stereo.changes.get("09 00"), new int[]{3}));
+        change("common_color", 5);
+        waitFor("colour", () -> java.util.Arrays.equals(stereo.changes.get("02 0B"), new int[]{5}));
+        change("radio_local", 2);
+        waitFor("radio local", () -> java.util.Arrays.equals(stereo.changes.get("04 00"), new int[]{0, 1, 2}));
+        change("radio_bsm", 1);
+        waitFor("BSM", () -> java.util.Arrays.equals(stereo.changes.get("04 00"), new int[]{0, 0, 1}));
+        change("small_car_ta", 3);
+        waitFor("small car TA with Smart Sync's steps", () -> java.util.Arrays.equals(stereo.changes.get("09 01"), new int[]{3, 0, 50, 66, 42, 60}));
+        change("live_simulation", 5);
+        waitFor("live simulation", () -> java.util.Arrays.equals(stereo.changes.get("09 02"), new int[]{5, 0}));
+        change("key_brightness", 7);
+        waitFor("key brightness with its target", () -> java.util.Arrays.equals(stereo.changes.get("02 07"), new int[]{0, 7}));
+        change("att_mute", 1);
+        waitFor("system", () -> java.util.Arrays.equals(stereo.changes.get("00 01"), new int[]{1}));
+    }
+
+    private void change(String id, int value) {
+        StereoSettings.Def d = StereoSettings.find(id);
+        Hub.send("test", s -> s.changeSetting(d, value));
     }
 
     @Test

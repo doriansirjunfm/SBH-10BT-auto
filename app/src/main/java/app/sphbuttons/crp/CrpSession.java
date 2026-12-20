@@ -45,6 +45,8 @@ public final class CrpSession {
     public final AudioState audio = new AudioState();
     /** The stereo's radio, while the source is the tuner. */
     public final TunerState tuner = new TunerState();
+    /** The stereo's other settings (Sound FX, illumination, radio functions, system...), as it answers them. */
+    public final StereoSettings settings = new StereoSettings();
     private volatile int volume = -1, maxVolume = -1;
 
     /** Source codes used by the stereo. */
@@ -297,7 +299,7 @@ public final class CrpSession {
             responses.offer(f);
             return;
         }
-        if (audio.handle(f) | tuner.handle(f)) listener.onStereoStateChanged();
+        if (audio.handle(f) | tuner.handle(f) | settings.handle(f)) listener.onStereoStateChanged();
         Integer ack = PacketNames.ACKS.get(f.key());
         if (ack != null) {
             int aid = (ack >> 16) & 0xFF, atype = (ack >> 8) & 0xFF, ad0 = ack & 0xFF;
@@ -538,6 +540,30 @@ public final class CrpSession {
         if (audio.hasBassBoost) { send(Frame.of(0x34, 0x01, 0x89)); Thread.sleep(150); }
         if (audio.hasLoudness) { send(Frame.of(0x34, 0x01, 0x8A)); Thread.sleep(150); }
         if (audio.hasSoundRetriever && v4()) send(Frame.of(0x34, 0x01, 0x92));
+    }
+
+    /**
+     * Asks for every other setting Smart Sync offers (about 60 requests, spaced out); the stereo answers
+     * the ones it has, and only those are shown. Protocol 4 (most of these are protocol 4 packets).
+     */
+    public void requestAllSettings() throws IOException, InterruptedException {
+        if (!isStarted() || !atLeast(2, 0)) return;
+        int before = settings.answeredCount();
+        for (int[] r : StereoSettings.requests()) {
+            if (!isStarted()) return;
+            send(Frame.of(0x34, r[0], r[1]));
+            Thread.sleep(60);
+        }
+        Thread.sleep(500);
+        info("Stereo settings answered", String.valueOf(settings.answeredCount() - before));
+    }
+
+    /** Changes one of {@link StereoSettings}' settings (or runs one of its actions). */
+    public void changeSetting(StereoSettings.Def d, int value) throws IOException {
+        if (!isStarted()) return;
+        send(settings.changeFrame(d, value));
+        settings.remember(d, value);
+        listener.onStereoStateChanged();
     }
 
     /** Picks an equalizer preset (codes in {@link AudioState}). */

@@ -56,6 +56,7 @@ class SettingsScreenTest {
     fun everyPageOpensAndGoesBack() {
         shot("settings_dark")
         for (p in SETTINGS_PAGES) {
+            rule.onNode(hasScrollAction()).performScrollToNode(hasText(p.title))
             rule.onNodeWithText(p.title).performClick()
             rule.waitForIdle()
             rule.onAllNodesWithText(p.title).fetchSemanticsNodes().let { assert(it.isNotEmpty()) { "title of ${p.title}" } }
@@ -63,25 +64,27 @@ class SettingsScreenTest {
             shot("settings_page_${p.id}")
             rule.onNodeWithContentDescription("Back").performClick()
             rule.waitForIdle()
-            rule.onNodeWithText("Troubleshooting").assertExists()
+            rule.onNode(hasScrollAction()).performScrollToNode(hasText("Troubleshooting"))
         }
     }
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-night-xxhdpi")
     fun systemBackReturnsToTheList() {
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Voice"))
         rule.onNodeWithText("Voice").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Try it").assertExists()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
         rule.onNodeWithText("Try it").assertDoesNotExist()
-        rule.onNodeWithText("Stereo buttons").assertExists()
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Stereo buttons"))
     }
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-night-xxhdpi")
     fun changingAButtonAction() {
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Stereo buttons"))
         rule.onNodeWithText("Stereo buttons").performClick()
         rule.waitForIdle()
         val list = rule.onNode(hasScrollAction())

@@ -35,6 +35,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.composed
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -365,7 +371,7 @@ private fun LevelSlider(label: String, value: Int, min: Int, max: Int, compactLa
             onValueChange = { dragging = it },
             onValueChangeFinished = { send(dragging.roundToInt()) },
             valueRange = min.toFloat()..max.toFloat(),
-            steps = (max - min - 1).coerceAtLeast(0),
+            steps = if (max - min > 20) 0 else (max - min - 1).coerceAtLeast(0), // long ranges: no crowded tick dots
             modifier = Modifier.weight(1f).knobFocus(label),
         )
         Text(dragging.roundToInt().let { if (it > 0 && min < 0) "+$it" else "$it" }, style = MaterialTheme.typography.bodyLarge,
@@ -385,4 +391,121 @@ private fun Choice(options: List<String>, selected: Int, pick: (Int) -> Unit) {
             ) { Text(label) }
         }
     }
+}
+
+// ------------------------------------------------------------------------------------------------ all other stereo settings
+
+/**
+ * Every other setting Smart Sync offers (Sound FX, illumination, radio functions, system...), grouped,
+ * showing only what this stereo answered. [card] wraps each group (a settings card or a car card).
+ */
+@Composable
+fun StereoSettingsGroups(card: @Composable (title: String, content: @Composable () -> Unit) -> Unit) {
+    observeApp()
+    val s = stereo()
+    if (s == null) {
+        card("Stereo settings") { Note("Connect to the stereo to see its settings.") }
+        return
+    }
+    val groups = app.sphbuttons.crp.StereoSettings.GROUPS.filter { s.settings.hasGroup(it) }
+    if (groups.isEmpty()) {
+        card("Stereo settings") { Note("Asking the stereo for its settings\u2026 If nothing appears, the stereo didn't answer for any.") }
+        return
+    }
+    groups.forEach { g ->
+        card(g) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                s.settings.shown(g).forEach { d -> SettingRow(s, d) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(s: CrpSession, d: app.sphbuttons.crp.StereoSettings.Def) {
+    val v = s.settings.value(d.id)
+    fun change(value: Int) = Hub.send(d.title) { it.changeSetting(d, value) }
+    when (d.kind) {
+        app.sphbuttons.crp.StereoSettings.Kind.SWITCH -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(d.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Switch(checked = v?.current == 1, onCheckedChange = { change(if (it) 1 else 0) }, modifier = Modifier.knobFocus(d.title))
+        }
+        app.sphbuttons.crp.StereoSettings.Kind.LEVEL -> if (v != null) LevelSlider(d.title, v.current, v.min, v.max) { change(it) }
+        app.sphbuttons.crp.StereoSettings.Kind.CHOICE -> {
+            val current = v?.current ?: -1
+            if (d.codes.size <= 4) {
+                Text(d.title, style = MaterialTheme.typography.titleMedium)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    d.codes.forEachIndexed { i, code ->
+                        SegmentedButton(selected = current == code, onClick = { change(code) },
+                            shape = SegmentedButtonDefaults.itemShape(i, d.codes.size), modifier = Modifier.knobFocus("${d.title}: ${d.labels[i]}")) {
+                            Text(d.labels[i], maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            } else {
+                var picking by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                    .knobFocus(d.title, RoundedCornerShape(12.dp))
+                    .clickable { picking = true }.padding(vertical = 6.dp)) {
+                    Text(d.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    colorOf(d.label(current))?.let { Swatch(it) }
+                    Text(if (current >= 0) d.label(current) else "\u2013", style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp))
+                }
+                if (picking) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { picking = false },
+                        title = { Text(d.title) },
+                        text = {
+                            Column(Modifier.androidx_verticalScroll()) {
+                                d.codes.forEachIndexed { i, code ->
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                                        .clickable { picking = false; change(code) }.padding(vertical = 10.dp)) {
+                                        androidx.compose.material3.RadioButton(selected = current == code, onClick = { picking = false; change(code) })
+                                        colorOf(d.labels[i])?.let { Swatch(it) }
+                                        Text(d.labels[i], style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 8.dp))
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {},
+                        dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+                    )
+                }
+            }
+        }
+        app.sphbuttons.crp.StereoSettings.Kind.ACTION -> {
+            Text(d.title, style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                d.codes.forEachIndexed { i, code ->
+                    FilledTonalButton(onClick = { change(code) }, modifier = Modifier.knobFocus("${d.title}: ${d.labels[i]}")) { Text(d.labels[i]) }
+                }
+            }
+        }
+    }
+}
+
+private fun Modifier.androidx_verticalScroll(): Modifier = composed { this.verticalScroll(rememberScrollState()) }
+
+@Composable
+private fun Swatch(c: androidx.compose.ui.graphics.Color) {
+    androidx.compose.foundation.layout.Box(Modifier.size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c))
+}
+
+/** Illumination colour names to a swatch colour. */
+private fun colorOf(label: String): androidx.compose.ui.graphics.Color? = when (label) {
+    "White" -> androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+    "Red" -> androidx.compose.ui.graphics.Color(0xFFE53935)
+    "Amber" -> androidx.compose.ui.graphics.Color(0xFFFFB300)
+    "Orange" -> androidx.compose.ui.graphics.Color(0xFFFB8C00)
+    "Yellow" -> androidx.compose.ui.graphics.Color(0xFFFDD835)
+    "Pure green" -> androidx.compose.ui.graphics.Color(0xFF00E676)
+    "Green" -> androidx.compose.ui.graphics.Color(0xFF43A047)
+    "Turquoise" -> androidx.compose.ui.graphics.Color(0xFF1DE9B6)
+    "Light blue" -> androidx.compose.ui.graphics.Color(0xFF4FC3F7)
+    "Blue" -> androidx.compose.ui.graphics.Color(0xFF1E88E5)
+    "Purple" -> androidx.compose.ui.graphics.Color(0xFF8E24AA)
+    "Pink" -> androidx.compose.ui.graphics.Color(0xFFF06292)
+    else -> null
 }

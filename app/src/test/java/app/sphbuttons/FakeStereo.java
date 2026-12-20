@@ -25,6 +25,23 @@ class FakeStereo implements Runnable {
     volatile int eq = 1, fader = 0, balance = 0, sub = 1, bass = 2, loudness = 1, retriever = 0;
     final int[] bands = {0, 1, 2, 3, 2, 1, 0, -1, -2, -1, 0, 1, 2};
     volatile long frequency = 98100;
+
+    /** Other settings this stereo answers, by request "TT dd" → reply payload (like an SPH: Sound FX, colours, system, radio). */
+    final java.util.Map<String, int[]> settings = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Changes received: "ST sd" → payload. */
+    final java.util.Map<String, int[]> changes = new java.util.concurrent.ConcurrentHashMap<>();
+
+    {
+        settings.put("09 80", new int[]{1});                       // Super Todoroki: low
+        settings.put("09 81", new int[]{2, 0});                    // small car TA: standard, left seat
+        settings.put("09 82", new int[]{0, 0});                    // live simulation off
+        settings.put("02 8C", new int[]{9});                       // common colour: blue
+        settings.put("02 84", new int[]{2, 0, 0, 0, 0});           // dimmer: on
+        settings.put("02 85", new int[]{0, 40, 20});               // brightness 20 of 0..40
+        settings.put("00 80", new int[]{1});                       // beep on
+        settings.put("00 81", new int[]{0});                       // ATT/mute: mute
+        settings.put("04 80", new int[]{0, 0, 1, 0, 0, 1, 1, 0, 0, 0}); // radio functions
+    }
     volatile int band = 1;
 
     FakeStereo(InputStream fromPhone, OutputStream toPhone) {
@@ -123,7 +140,24 @@ class FakeStereo implements Runnable {
             return;
         }
         if (id == 0x10 && type == 0x02 && d0 == 0x81) { send(Frame.of(0x11, 0x02, 0xE1, 0x0F, 0x30, 0x08, 0, 0)); return; }
-        if (id == 0x34 && type == 0x01) { soundInfo(d0 & 0x1F, 0xE0); return; }
+        if (id == 0x34 && type == 0x01 && (d0 & 0x1F) <= 0x12 && java.util.Arrays.asList(0x00, 0x01, 0x02, 0x09, 0x0A, 0x12).contains(d0 & 0x1F)) {
+            soundInfo(d0 & 0x1F, 0xE0);
+            return;
+        }
+        if (id == 0x34) {
+            int[] p = settings.get(String.format("%02X %02X", type, d0));
+            if (p != null) send(Frame.of(0x35, type, 0xE0 | (d0 & 0x1F), p));
+            return;
+        }
+        if (id == 0x22 && type != 0x01) {
+            int[] p = new int[f.data.length - 1];
+            for (int i = 1; i < f.data.length; i++) p[i - 1] = f.data[i];
+            changes.put(String.format("%02X %02X", type, d0), p);
+            // confirm like the stereo: a notification with the new value
+            if (type == 0x09 && d0 == 0x00) { settings.put("09 80", new int[]{p[0] & 0xFF}); send(Frame.of(0x35, 0x09, 0x00, p[0] & 0xFF)); }
+            if (type == 0x02 && d0 == 0x0B) { settings.put("02 8C", new int[]{p[0] & 0xFF}); send(Frame.of(0x35, 0x02, 0x0B, p[0] & 0xFF)); }
+            return;
+        }
         if (id == 0x22 && type == 0x01) {
             switch (d0) {
                 case 0x00: eq = f.u(1); soundInfo(0x00, 0x00); break;
