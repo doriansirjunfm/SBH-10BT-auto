@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import app.sphbuttons.ui.AppState
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -90,6 +91,8 @@ class SettingsScreenTest {
         val list = rule.onNode(hasScrollAction())
         list.performScrollToNode(hasText("Navi (hold)"))
         rule.onNodeWithText("Navi", useUnmergedTree = true).performClick()
+        // the dialog's list is taller than the test screen since "Navigate to home address" was added
+        rule.onAllNodes(hasScrollAction()).onLast().performScrollToNode(hasText("Open music app"))
         rule.onNode(hasText("Open music app") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).performClick()
         val c = RuntimeEnvironment.getApplication()
         assertEquals("open_music_app", Actions.actionFor(c, "NAVI"))

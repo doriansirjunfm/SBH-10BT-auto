@@ -403,7 +403,7 @@ fun SettingsScreen(a: MainActivity, initialCrash: String?) {
                         IconButton(onClick = { page = null }) { Icon(icon(R.drawable.ic_arrow_back), contentDescription = "Back") }
                     }
                 },
-                actions = { if (current == null) LinkIcons(a) }, // main screen; settings pages keep their title room
+                actions = { LinkIcons(a) },
                 scrollBehavior = scroll,
                 colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
