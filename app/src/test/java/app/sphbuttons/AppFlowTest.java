@@ -465,8 +465,8 @@ public class AppFlowTest {
 
     @Test
     public void connectOnTheMusicChipAsksTheStereoToConnectItsMusicLinkOnly() throws Exception {
-        stereo.musicConnected = false;
         connectStereo();
+        stereo.musicConnected = false; // the stereo dropped its music link; the app's own connection is up
         waitFor("startup requests done", () -> AppLog.recent(200).contains("Stereo settings answered"));
         assertEquals("Asking the stereo to connect music", CrpService.connectLink(app, true));
         waitFor("music link back", () -> stereo.musicConnected);
