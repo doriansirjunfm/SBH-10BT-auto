@@ -8,6 +8,8 @@ whatever apps you already use:
   closed, and the stereo can show its song details. Other apps with media sessions (Teams, browsers) are ignored.
 - Any texting or chat app: new messages alert the stereo and can be read aloud through the car speakers.
 - Google Assistant with the phone's microphone by default (stereo microphone optional).
+- Phone calls on the car screen with the phone app's own buttons (Settings > Voice > Phone calls), the display
+  kept sideways, and a choice of the stereo or the phone for calls.
 - Connects automatically when the phone's Bluetooth connects to the stereo.
 - A car screen in the spirit of Android Auto: navigation, now playing and messages at a glance, a rail of
   large buttons, voice replies through each messaging app's own reply action, favorite contacts, and
@@ -55,6 +57,13 @@ in `docs/PROTOCOL.md` were worked out from the Smart Sync app for compatibility 
   moving (no shortened lists, hidden text or disabled buttons), even though the stereo reports the
   parking brake.
 - **Phone microphone by default.** The stereo has no microphone connected; the stereo mic is an option.
+- **Calls: the stereo or the phone, not half and half.** Car speakers with the phone's microphone was asked for
+  and looked into. Android picks one device for a call's sound and microphone and offers "phone's microphone"
+  only for hearing aids; Smart Sync has no call audio code (its microphone setting is for voice recognition).
+  "On the phone" tells the stereo to drop only its hands-free link to this phone, as Smart Sync's Bluetooth
+  screen can; music, this app and the stereo's buttons stay connected. If the stereo reconnects calls by
+  itself, the app lets go again up to three times per connection. With calls on the stereo, it handles its own
+  buttons during a call; with calls on the phone, the Phone button answers, ends and (held) rejects.
 - **No embedding, no automatic split screen.** Android doesn't let an ordinary app show another app's
   screen inside its own (Android Auto can because it's part of the system). Opening apps beside the car
   screen in split screen was tried (0.7) and dropped: the divider looks poor and no app can set the

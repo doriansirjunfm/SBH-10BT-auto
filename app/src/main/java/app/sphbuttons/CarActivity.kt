@@ -187,6 +187,11 @@ class CarActivity : ComponentActivity() {
         PhoneListener.rescan()
     }
 
+    override fun onPause() {
+        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) CallScreen.sawSideways()
+        super.onPause()
+    }
+
     override fun onStop() {
         visible = false
         CarBar.update(this)
@@ -697,6 +702,11 @@ private fun HomePanel(a: CarActivity, landscape: Boolean) {
     observeApp()
     // Waze doesn't share its directions with other apps: then navigation is only the sidebar button.
     val nav = CarActivity.navShared(LocalContext.current)
+    if (CallWatcher.active()) {
+        // a call takes the home screen: who, how long, and the phone app's own buttons
+        Scrolling { CallCard(a); if (!landscape) MediaCard(a, false) }
+        return
+    }
     if (landscape) {
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) { Scrolling { if (nav) { NavCard(a); MessagesCard(a, 2) } else MessagesCard(a, 4) } }
@@ -704,6 +714,43 @@ private fun HomePanel(a: CarActivity, landscape: Boolean) {
         }
     } else {
         Scrolling { if (nav) NavCard(a); MediaCard(a, landscape); MessagesCard(a, if (nav) 3 else 4) }
+    }
+}
+
+/** The current call, from the phone app's notification, with its own buttons. */
+@Composable
+private fun CallCard(a: CarActivity) {
+    observeApp()
+    rememberTicker(1000)
+    CarCard {
+        CardHeader(R.drawable.ic_phone, CallWatcher.status.ifEmpty { "Call" })
+        Text(CallWatcher.caller, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!CallWatcher.ringing && CallWatcher.since > 0) {
+            val s = ((android.os.SystemClock.elapsedRealtime() - CallWatcher.since) / 1000).coerceAtLeast(0)
+            Text("%d:%02d".format(s / 60, s % 60), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.height(16.dp))
+        CallWatcher.actions().chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                row.forEach { action ->
+                    val end = action.role == CallWatcher.Role.END
+                    val answer = action.role == CallWatcher.Role.ANSWER
+                    Button(
+                        onClick = { AppLog.lastAction = CallWatcher.press(a, action); AppState.bump() },
+                        colors = when {
+                            end -> ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
+                            answer -> ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(0xFF2E7D32), contentColor = androidx.compose.ui.graphics.Color.White)
+                            else -> ButtonDefaults.filledTonalButtonColors()
+                        },
+                        modifier = Modifier.weight(1f).height(72.dp).knobFocus(action.title, RoundedCornerShape(50)),
+                    ) { Text(action.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (CallWatcher.actions().isEmpty()) {
+            Text("The phone app didn't share its call buttons.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

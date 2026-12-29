@@ -15,6 +15,7 @@ final class TestReset {
         NavWatcher.clear();
         NavWatcher.forgetDescribed();
         AutoReply.reset();
+        CallWatcher.clear();
         CarMode.lastQuit = -10_000;
         app.sphbuttons.ui.Knob.focusedLabel = null;
         AppLog.clearWatchers();

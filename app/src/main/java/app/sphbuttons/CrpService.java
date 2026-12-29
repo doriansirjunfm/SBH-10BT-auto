@@ -293,6 +293,21 @@ public class CrpService extends Service {
         }, 1000);
     }
 
+    private volatile int phoneLinkTries;
+
+    /**
+     * Applies "Phone calls" from settings to the stereo: on the phone = the stereo lets go of its call
+     * link (music and this app stay connected); on the stereo = reconnect it if this app took it off.
+     */
+    static void applyCallAudio(Context c) {
+        android.content.SharedPreferences p = Actions.prefs(c);
+        boolean onPhone = !"stereo".equals(CallScreen.callAudio(c));
+        if (!onPhone && !p.getBoolean("phone_link_off", false)) return;
+        Hub.send("Phone link", s -> {
+            if (s.setPhoneLink(!onPhone)) p.edit().putBoolean("phone_link_off", onPhone).apply();
+        });
+    }
+
     // ------------------------------------------------------------------ stereo buttons
 
     /** How long after a short press a second one counts as a double press. */
@@ -338,7 +353,10 @@ public class CrpService extends Service {
     }
 
     private void act(String name) {
-        String result = Actions.run(this, name);
+        // While calls go through the stereo it handles its own buttons in a call. With calls on the phone it
+        // doesn't know about them, so the Phone button does here what Pioneer's manual says it does there.
+        String result = CallWatcher.active() ? CallWatcher.phoneButton(this, name) : null;
+        if (result == null) result = Actions.run(this, name);
         AppLog.lastButton = name;
         AppLog.lastAction = result;
         AppLog.add("BUTTON " + name + " -> " + result);
@@ -503,6 +521,14 @@ public class CrpService extends Service {
                 }
 
                 @Override
+                public void onHandsFreeChanged(CrpSession s, int phones) {
+                    // The stereo connected for calls again (it does that by itself): let go again, but don't fight it.
+                    if (phones <= 0 || !s.isStarted() || "stereo".equals(CallScreen.callAudio(CrpService.this)) || phoneLinkTries >= 3) return;
+                    phoneLinkTries++;
+                    main.postDelayed(() -> applyCallAudio(CrpService.this), 2000);
+                }
+
+                @Override
                 public void onAudioAvailable(CrpSession s) {
                     Hub.send("Sound settings", x -> {
                         x.requestAudioSettings();
@@ -517,6 +543,9 @@ public class CrpService extends Service {
                     // car mode first, so anything that sees the session connected also sees car mode on
                     CarMode.onStereoConnected(CrpService.this);
                     Hub.session = started;
+                    phoneLinkTries = 0;
+                    applyCallAudio(CrpService.this); // first: the settings below take a few seconds
+                    if (CallWatcher.active()) CallScreen.onCall(CrpService.this, true); // got in the car on a call
                     Hub.send("Volume restore", x -> Profile.restoreVolume(CrpService.this, x));
                     Hub.send("Sound settings", x -> {
                         x.requestAudioSettings();

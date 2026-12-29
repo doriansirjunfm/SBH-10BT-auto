@@ -60,6 +60,7 @@ public final class CarMode {
         main.post(() -> {
             CarActivity.finishIfOpen();
             MainActivity.finishIfOpen();
+            CallScreen.quit(appContext);
             // stop watching notifications (music, messages, navigation) until the stereo is back
             PhoneListener.sleep();
         });

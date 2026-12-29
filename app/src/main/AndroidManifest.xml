@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Optional: "Call favorite number" calls directly instead of opening the dialer -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- "Keep calls on the phone": ask for the phone's speaker or earpiece when a call starts -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <uses-feature android:name="android.hardware.bluetooth" android:required="true" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />

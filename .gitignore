@@ -8,3 +8,4 @@ keystore.properties
 *.jks
 *.p12
 sph-buttons-signing/
+*.whl

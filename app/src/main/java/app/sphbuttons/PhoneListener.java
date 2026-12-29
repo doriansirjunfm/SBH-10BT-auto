@@ -66,8 +66,10 @@ public class PhoneListener extends NotificationListenerService {
                 return;
             }
             boolean found = false;
+            CallWatcher.clearIfGone(l, all);
             java.util.TreeMap<String, Integer> byApp = new java.util.TreeMap<>();
             for (StatusBarNotification sbn : all) {
+                CallWatcher.onPosted(l, sbn);
                 found |= NavWatcher.onPosted(l, sbn);
                 byApp.merge(sbn.getPackageName(), 1, Integer::sum);
             }
@@ -83,12 +85,14 @@ public class PhoneListener extends NotificationListenerService {
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
+        if (CallWatcher.onPosted(this, sbn)) return;
         NavWatcher.onPosted(this, sbn);
         Messages.onPosted(this, sbn);
     }
 
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
+        CallWatcher.onRemoved(this, sbn);
         NavWatcher.onRemoved(sbn);
     }
 }

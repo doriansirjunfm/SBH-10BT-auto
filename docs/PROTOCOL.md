@@ -151,6 +151,20 @@ codes) is `app/src/main/java/app/sphbuttons/crp/StereoSettings.java`. Groups and
 
 Notification d0s mostly equal `req & 1F`; illumination's are one lower from dimmer on (dimmer 03, brightness 04 ...).
 
+## The stereo's phone-call link (used since 0.11)
+
+The stereo keeps separate links to a phone for calls (HFP) and music (A2DP), and can switch the call link alone.
+Protocol 3 and newer. Decoded from Smart Sync's Bluetooth screen; not yet confirmed on a real SPH-10BT.
+
+1. `10 02 85` → `11 02 E5` (also sent as notification `11 02 05`, acked `10 02 C5`): [3] bit 0 phone link changes
+   allowed, bit 1 music link changes allowed; [4] bits 2-3 phones connected for calls (0 none, 1 some, 2 full).
+2. `30 01 82 [0, 0]` → `31 01 E2`: [3..4] number of paired devices.
+3. `30 01 83 [request id (2), 0, 0, index from 1 (2)]` → `31 01 E3`: [5..22] Bluetooth address (text, 0-ended),
+   [23] supports bit 0 calls, bit 1 music; [24] connected bits 0-1 calls, bit 2 music;
+   [25] bit 0 **this phone (the one running this session)**, bit 1 last music device, bit 2 music in focus; [26..] name.
+4. `22 05 03 [address (18), 0 disconnect / 1 connect, 1 calls / 2 music / 0 both]` → `23 05 C3`, then the result
+   `23 05 03 [1] 1 done / 0 refused` (acked `22 05 C3`).
+
 ## Radio and the stereo's keys
 
 - **Keys** `20 00 00 [code]` (DEVICE_CONTROL_COMMAND): 0 band, 2 preset up, 3 preset down, 4 tune up one step,

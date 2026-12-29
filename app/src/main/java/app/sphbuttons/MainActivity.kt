@@ -472,6 +472,36 @@ fun SettingsScreen(a: MainActivity, initialCrash: String?) {
 // ---------------------------------------------------------------------------------------------- building blocks
 
 /** A titled group of settings on a rounded surface. */
+/** Phone calls while driving: where the call's sound and microphone go, and the call on the car screen. */
+@Composable
+private fun CallSettings() {
+    observeApp()
+    val c = LocalContext.current
+    val where by rememberPrefString("call_audio", "stereo")
+    // apply a change at once if the stereo is connected
+    androidx.compose.runtime.LaunchedEffect(where) { if (Hub.connected()) CrpService.applyCallAudio(c) }
+    SectionTitle("Phone calls", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
+    Text("Android uses the same device for a call's sound and its microphone, so the car speakers can't be combined with the phone's microphone. " +
+        "For calls through the car speakers, plug a microphone into the back of the stereo.",
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    RadioRows("call_audio", "stereo", listOf(
+        "stereo" to "On the stereo: its speakers and its microphone",
+        "speaker" to "On the phone: loudspeaker and phone microphone",
+        "earpiece" to "On the phone: earpiece and phone microphone"))
+    val link = Hub.session?.takeIf { it.isStarted }?.phoneLink?.status ?: ""
+    if (link.isNotEmpty()) Text("Stereo: $link", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    ListItem(
+        headlineContent = { Text("If calls still go to the stereo") },
+        supportingContent = { Text("Open Bluetooth settings, tap the gear next to the stereo and turn off Calls. Music and this app keep working.") },
+        leadingContent = { Icon(icon(R.drawable.ic_bluetooth), contentDescription = null) },
+        colors = rowColors,
+        modifier = Modifier.clickable { c.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+    )
+    SwitchRow("Show calls on the car screen", "calls_on_car_screen", true, "With the phone app's own buttons, instead of its portrait call screen")
+    SwitchRow("Keep the display sideways during calls", "call_keep_sideways", true, "If the phone was sideways when the call started")
+}
+
 /** A page of settings, opened from the main list. */
 data class SettingsPage(val id: String, val title: String, val icon: Int, val summary: String)
 
@@ -762,8 +792,9 @@ fun MusicGroup() {
 }
 
 @Composable
-fun VoiceGroup() = SettingsGroup("Voice", "Phone calls always use the stereo for both sound and microphone while the phone is connected to it. That's how Bluetooth calling works, so without a stereo mic, take calls on the phone.") {
+fun VoiceGroup() = SettingsGroup("Voice", "Which microphone the assistant and voice replies use, which assistant opens, and where phone calls go.") {
     RadioRows("mic", "phone", listOf("phone" to "Phone's microphone", "stereo" to "Stereo's microphone (needs a mic plugged into the stereo)"))
+    CallSettings()
     val c = LocalContext.current
     SectionTitle("Assistant for the mic buttons", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
     RadioRows("assistant_app", "auto", listOf("auto" to "Automatic: the phone's default assistant, as holding the side button (Gemini)") +

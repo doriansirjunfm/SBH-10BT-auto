@@ -140,6 +140,23 @@ class FakeStereo implements Runnable {
             return;
         }
         if (id == 0x10 && type == 0x02 && d0 == 0x81) { send(Frame.of(0x11, 0x02, 0xE1, 0x0F, 0x30, 0x08, 0, 0)); return; }
+        if (id == 0x10 && type == 0x02 && d0 == 0x85) { send(phoneStatus(0xE5)); return; }
+        if (id == 0x30 && type == 0x01 && d0 == 0x82) { send(Frame.of(0x31, 0x01, 0xE2, 0, 0, 0, 2)); return; }
+        if (id == 0x30 && type == 0x01 && d0 == 0x83) { send(device(f.u(1), f.u(2), f.u(5) << 8 | f.u(6))); return; }
+        if (id == 0x22 && type == 0x05 && d0 == 0x03) {
+            String addr = new String(f.data, 1, 17, "US-ASCII");
+            phoneCommands.add(addr + " " + f.u(19) + " " + f.u(20) + (f.data[18] == 0 && f.data.length == 21 ? "" : " BAD"));
+            send(Frame.of(0x23, 0x05, 0xC3, 1));
+            if (addr.equals(THIS_PHONE)) callsConnected = f.u(19) == 1;
+            byte[] p = new byte[21];
+            p[0] = 1; // OK
+            System.arraycopy(f.data, 1, p, 1, 18);
+            p[19] = f.data[19];
+            p[20] = f.data[20];
+            send(Frame.of(0x23, 0x05, 0x03, p));
+            send(phoneStatus(0x05));
+            return;
+        }
         if (id == 0x34 && type == 0x01 && (d0 & 0x1F) <= 0x12 && java.util.Arrays.asList(0x00, 0x01, 0x02, 0x09, 0x0A, 0x12).contains(d0 & 0x1F)) {
             soundInfo(d0 & 0x1F, 0xE0);
             return;
@@ -175,6 +192,34 @@ class FakeStereo implements Runnable {
             source = f.u(1) == 1 ? 15 : 7;
             send(status(0x00));
         }
+    }
+
+    // ---- the hands-free link: two paired phones, the second is the one running this session
+    static final String OTHER_PHONE = "11:11:11:11:11:11", THIS_PHONE = "22:22:22:22:22:22";
+    final List<String> phoneCommands = Collections.synchronizedList(new ArrayList<>());
+    volatile boolean callsConnected = true, phoneLinkAllowed = true;
+
+    Frame phoneStatus(int d0) {
+        // the other phone stays connected for calls throughout, so the count never reaches 0 while it is there
+        int phones = (otherPhoneConnected ? 1 : 0) + (callsConnected ? 1 : 0);
+        return Frame.of(0x11, 0x02, d0, 0x01, 0, phoneLinkAllowed ? 0x03 : 0x00, phones << 2 | 1);
+    }
+
+    volatile boolean otherPhoneConnected;
+
+    private Frame device(int idHi, int idLo, int index) throws IOException {
+        boolean me = index == 2;
+        byte[] addr = (me ? THIS_PHONE : OTHER_PHONE).getBytes("US-ASCII"), name = (me ? "My phone" : "Other phone").getBytes("US-ASCII");
+        byte[] p = new byte[25 + name.length + 1];
+        p[0] = (byte) idHi;
+        p[1] = (byte) idLo;
+        p[3] = (byte) index;
+        System.arraycopy(addr, 0, p, 4, 17);
+        p[22] = 0x03;                                                    // DATA[23]: supports calls and music
+        p[23] = (byte) (me ? 0x04 | (callsConnected ? 1 : 0) : otherPhoneConnected ? 1 : 0); // DATA[24]: connected
+        p[24] = (byte) (me ? 0x07 : 0);                                  // DATA[25]: this session
+        System.arraycopy(name, 0, p, 25, name.length);
+        return Frame.of(0x31, 0x01, 0xE3, p);
     }
 
     /** Device status; with sound, DATA[16] bit 1 opens the sound settings to the phone. */

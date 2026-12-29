@@ -58,7 +58,7 @@ public class AppFlowTest {
     private static final String GOOGLE = "com.google.android.googlequicksearchbox";
 
     private Application app;
-    private boolean withSound, soundFxOnly;
+    private boolean withSound, soundFxOnly, phoneLinkAllowed = true;
     private ServiceController<CrpService> service;
     private FakeStereo stereo;
 
@@ -125,6 +125,7 @@ public class AppFlowTest {
         stereo = new FakeStereo(shadowOf(sock).getOutputStreamSink(), shadowOf(sock).getInputStreamFeeder());
         stereo.sound = withSound || soundFxOnly;
         stereo.soundFxOnly = soundFxOnly;
+        stereo.phoneLinkAllowed = phoneLinkAllowed;
         Thread t = new Thread(stereo, "fake-stereo");
         t.setDaemon(true);
         t.start();
@@ -442,6 +443,74 @@ public class AppFlowTest {
     private void change(String id, int value) {
         StereoSettings.Def d = StereoSettings.find(id);
         Hub.send("test", s -> s.changeSetting(d, value));
+    }
+
+    @Test
+    public void callsOnThePhoneMakeTheStereoLetGoOfThisPhonesCallLinkOnly() throws Exception {
+        Actions.prefs(app).edit().putString("call_audio", "speaker").apply();
+        connectStereo();
+        waitFor("call link off", () -> !stereo.callsConnected);
+        assertEquals("only this phone, disconnect, calls only (1, never 0 = both or 2 = music)",
+                java.util.Collections.singletonList(FakeStereo.THIS_PHONE + " 0 1"), new java.util.ArrayList<>(stereo.phoneCommands));
+        waitFor("said so", () -> "Calls stay on the phone".equals(Hub.session.phoneLink.status));
+        waitFor("remembered", () -> Actions.prefs(app).getBoolean("phone_link_off", false));
+
+        // back to the stereo: reconnected, once
+        Actions.prefs(app).edit().putString("call_audio", "stereo").apply();
+        CrpService.applyCallAudio(app);
+        waitFor("call link back", () -> stereo.callsConnected);
+        assertEquals(FakeStereo.THIS_PHONE + " 1 1", stereo.phoneCommands.get(1));
+        waitFor("forgotten", () -> !Actions.prefs(app).getBoolean("phone_link_off", true));
+    }
+
+    @Test
+    public void byDefaultTheStereosCallLinkIsLeftAlone() throws Exception {
+        connectStereo();
+        waitFor("settings asked for", () -> stereo.saw(0x34, 0x09, 0x80));
+        assertTrue(stereo.phoneCommands.isEmpty());
+        assertTrue(!stereo.saw(0x10, 0x02, 0x85));
+    }
+
+    @Test
+    public void aStereoThatKeepsReconnectingCallsIsNotFoughtForever() throws Exception {
+        Actions.prefs(app).edit().putString("call_audio", "speaker").apply();
+        connectStereo();
+        waitFor("off", () -> !stereo.callsConnected);
+        waitFor("startup requests done", () -> AppLog.recent(200).contains("Stereo settings answered"));
+        for (int i = 0; i < 3; i++) {
+            stereoReconnectsCalls();
+            waitFor("let go again", () -> {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+                return !stereo.callsConnected;
+            });
+        }
+        for (int i = 0; i < 2; i++) {
+            stereoReconnectsCalls();
+            for (int t = 0; t < 10; t++) {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+                Thread.sleep(50);
+            }
+            stereo.send(stereo.phoneStatus(0x05));
+        }
+        assertEquals("the first time, then three more", 4, stereo.phoneCommands.size());
+        assertTrue("then left connected", stereo.callsConnected);
+    }
+
+    /** The stereo connects for calls by itself, and reports it (after reporting the disconnect). */
+    private void stereoReconnectsCalls() throws Exception {
+        waitFor("disconnect reported", () -> Hub.session.phoneLink.handsFreePhones() == 0 || stereo.callsConnected);
+        stereo.callsConnected = true;
+        stereo.send(stereo.phoneStatus(0x05));
+    }
+
+    @Test
+    public void aStereoThatWontChangeItsCallLinkSaysSo() throws Exception {
+        Actions.prefs(app).edit().putString("call_audio", "speaker").apply();
+        phoneLinkAllowed = false;
+        connectStereo();
+        waitFor("explained", () -> Hub.session.phoneLink.status.contains("isn't accepting"));
+        assertTrue(stereo.phoneCommands.isEmpty());
+        assertTrue(!Actions.prefs(app).getBoolean("phone_link_off", false));
     }
 
     @Test
