@@ -6,6 +6,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothHeadset;
@@ -43,6 +44,8 @@ public class CrpService extends Service {
 
     static final String ACTION_NUDGE = "app.sphbuttons.NUDGE";
     static final String ACTION_STEREO_SEEN = "app.sphbuttons.STEREO_SEEN";
+    /** From the app's screen: try to connect to the stereo again right now. */
+    static final String ACTION_RETRY = "app.sphbuttons.RETRY";
     static final String EXTRA_ADDRESS = "address";
     /**
      * Minimum importance: no sound, no status bar icon, folded at the bottom of the notification shade.
@@ -127,10 +130,29 @@ public class CrpService extends Service {
         f.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
         f.addAction(BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED);
         f.addAction(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED);
+        f.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);
+        f.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(events, f, Context.RECEIVER_EXPORTED); // system broadcasts
         } else {
             registerReceiver(events, f);
+        }
+        // the stereo may already be connected for music or calls (the app started after it, or missed the event)
+        BtLinks.start(this, () -> main.post(this::linksChanged));
+    }
+
+    /**
+     * Music or calls connected or disconnected. Either one means the stereo is there: keep trying to get
+     * the app's own connection until it comes, whichever of the two the phone has.
+     */
+    private void linksChanged() {
+        if (!running) return;
+        if (BtLinks.anyUp()) {
+            if (!stereoLinkUp) AppLog.add("Stereo connected for " + (BtLinks.musicUp() && BtLinks.callsUp() ? "music and calls" : BtLinks.musicUp() ? "music only" : "calls only") + ": connecting the app");
+            stereoLinkUp = true;
+            main.removeCallbacks(idleCheck);
+            String a = BtLinks.address.isEmpty() ? stereoAddress(this) : BtLinks.address;
+            if (session == null && !retrying()) scheduleAutoNudge(a);
         }
     }
 
@@ -164,6 +186,8 @@ public class CrpService extends Service {
             String addr = intent.getStringExtra(EXTRA_ADDRESS);
             if (addr != null) Actions.prefs(this).edit().putString("stereo_address", addr).apply();
             nudgeAsync(addr);
+        } else if (ACTION_RETRY.equals(action)) {
+            retryNow();
         } else if (ACTION_STEREO_SEEN.equals(action)) {
             stereoLinkUp = true;
             AppLog.add("Phone's Bluetooth connected to the stereo: listening");
@@ -185,6 +209,7 @@ public class CrpService extends Service {
         } catch (IllegalArgumentException ignored) {
         }
         main.removeCallbacksAndMessages(null);
+        BtLinks.stop(this);
         closeQuietly();
         if (acceptThread != null) acceptThread.interrupt();
         acceptThread = null;
@@ -220,9 +245,15 @@ public class CrpService extends Service {
                 case BluetoothDevice.ACTION_ACL_DISCONNECTED:
                     if (looksLikeStereo(c, d)) {
                         stereoLinkUp = false;
+                        cancelRetry();
+                        BtLinks.allDown();
                         AppLog.add("Phone's Bluetooth disconnected from the stereo");
                         stereoGone("stereo's Bluetooth disconnected");
                     }
+                    break;
+                case BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED:
+                case BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED:
+                    BtLinks.onBroadcast(c, i); // linksChanged follows
                     break;
                 case BluetoothAdapter.ACTION_STATE_CHANGED: {
                     int st = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1);
@@ -276,7 +307,7 @@ public class CrpService extends Service {
     static final long IDLE_STOP_MS = 3 * 60_000;
 
     private final Runnable idleCheck = () -> {
-        if (session == null && !stereoLinkUp && !testServerOn && onDemand(this)) {
+        if (session == null && !stereoLinkUp && !BtLinks.anyUp() && !testServerOn && onDemand(this)) {
             AppLog.add("The stereo isn't connected: stopping until the phone's Bluetooth connects to it");
             stopSelf();
         }
@@ -286,7 +317,7 @@ public class CrpService extends Service {
     void stopIfOnDemand() {
         if (!onDemand(this) || testServerOn) return;
         main.postDelayed(() -> {
-            if (session == null && !testServerOn) {
+            if (session == null && !testServerOn && !BtLinks.anyUp()) {
                 AppLog.add("Stopped until the phone's Bluetooth connects to the stereo again");
                 stopSelf();
             }
@@ -306,6 +337,30 @@ public class CrpService extends Service {
         Hub.send("Phone link", s -> {
             if (s.setPhoneLink(!onPhone)) p.edit().putBoolean("phone_link_off", onPhone).apply();
         });
+    }
+
+    /**
+     * "Connect" next to a missing link at the top of the app. With the app connected, the stereo is
+     * asked to connect it (as Smart Sync's Bluetooth screen does); otherwise Android is asked, where it
+     * allows apps to. Returns what happened in plain words, or null if neither could: the caller then
+     * opens Bluetooth settings.
+     */
+    static String connectLink(Context c, boolean music) {
+        android.content.SharedPreferences p = Actions.prefs(c);
+        String note = "";
+        if (!music && !"stereo".equals(CallScreen.callAudio(c))) {
+            p.edit().putString("call_audio", "stereo").apply(); // asking for calls on the stereo overrides "on the phone"
+            note = " (Phone calls set to: on the stereo)";
+        }
+        if (Hub.connected()) {
+            if (music) Hub.send("Music link", CrpSession::connectMusicLink);
+            else Hub.send("Phone link", s -> {
+                if (s.setPhoneLink(true)) p.edit().putBoolean("phone_link_off", false).apply();
+            });
+            return "Asking the stereo to connect " + (music ? "music" : "calls") + note;
+        }
+        if (BtLinks.connectFromPhone(c, music)) return "Connecting the stereo for " + (music ? "music" : "calls") + note;
+        return null;
     }
 
     // ------------------------------------------------------------------ stereo buttons
@@ -365,19 +420,95 @@ public class CrpService extends Service {
         }
     }
 
-    /** When the phone connects to the stereo, give the stereo a few seconds, then nudge it if it hasn't connected. */
-    private void scheduleAutoNudge(String address) {
-        if (address == null || !Actions.prefs(this).getBoolean("auto_nudge", true)) return;
-        main.postDelayed(() -> {
-            if (session == null && running) {
-                AppLog.add("Stereo hasn't connected yet; nudging it");
-                nudgeAsync(address);
-            }
-        }, 8000);
-        main.postDelayed(() -> {
-            if (session == null && running) nudgeAsync(address);
-        }, 40000);
+    /**
+     * Retrying while the phone is connected to the stereo (for music, calls or both) but the stereo
+     * hasn't opened the app's own connection: nudge it after a few seconds, then again and again, more
+     * slowly, for as long as the phone stays connected to it. Every third try also reopens the app's
+     * listening socket, in case the stereo can't reach the old one.
+     */
+    static long retryDelay(int tries) {
+        return tries <= 0 ? 6_000 : tries == 1 ? 10_000 : tries <= 3 ? 20_000 : tries <= 9 ? 30_000 : 60_000;
     }
+
+    private int tries;
+    private volatile boolean retryScheduled;
+
+    private void postRetry(long delay) {
+        main.removeCallbacks(retry);
+        retryScheduled = true;
+        main.postDelayed(retry, delay);
+    }
+
+    private void cancelRetry() {
+        main.removeCallbacks(retry);
+        retryScheduled = false;
+    }
+    private volatile String retryAddress;
+
+    private final Runnable retry = new Runnable() {
+        @Override
+        public void run() {
+            retryScheduled = false;
+            String addr = retryAddress;
+            if (!running || stopping || session != null || addr == null) return;
+            if (!stereoLinkUp && !BtLinks.anyUp()) return;
+            tries++;
+            if (tries % 3 == 0 && !nudging) {
+                AppLog.add("Stereo still hasn't connected (try " + tries + "): reopening the app's listening socket, then nudging");
+                reopenListening();
+                main.postDelayed(() -> {
+                    if (session == null) nudgeAsync(addr);
+                }, 3000);
+            } else {
+                AppLog.add("Stereo hasn't connected yet (try " + tries + "): nudging it");
+                nudgeAsync(addr);
+            }
+            postRetry(retryDelay(tries));
+        }
+    };
+
+    private boolean retrying() {
+        return retryScheduled;
+    }
+
+    /** When the phone connects to the stereo, give the stereo a few seconds, then keep nudging it until it connects. */
+    private void scheduleAutoNudge(String address) {
+        if (address == null || address.isEmpty() || !Actions.prefs(this).getBoolean("auto_nudge", true)) return;
+        retryAddress = address;
+        tries = 0;
+        if (session == null) postRetry(retryDelay(0));
+        else cancelRetry();
+    }
+
+    /** "Connect now" in the app: reopen listening and nudge at once, then keep trying as above. */
+    private void retryNow() {
+        if (session != null) {
+            AppLog.add("Already connected to the stereo");
+            return;
+        }
+        String addr = BtLinks.address.isEmpty() ? stereoAddress(this) : BtLinks.address;
+        if (addr.isEmpty()) {
+            AppLog.add("Connect now: the stereo isn't known yet; pick it with Connect to stereo");
+            return;
+        }
+        AppLog.add("Connect now: reopening the app's listening socket and nudging the stereo");
+        reopenListening();
+        main.postDelayed(() -> {
+            if (session == null) nudgeAsync(addr);
+        }, 2500);
+        retryAddress = addr;
+        tries = 0;
+        postRetry(retryDelay(1));
+    }
+
+    /** Closes the listening socket; the accept loop opens a fresh one (and a fresh service record) within seconds. */
+    private void reopenListening() {
+        if (session != null) return;
+        reopening = true;
+        closeServer();
+    }
+
+    private volatile boolean reopening;
 
     // ------------------------------------------------------------------ connection
 
@@ -404,7 +535,8 @@ public class CrpService extends Service {
                     server = a.listenUsingRfcommWithServiceRecord(SERVICE_NAME, PHONE_SERVICE_UUID);
                     listening = server;
                 }
-                setState("Waiting for the stereo to connect");
+                reopening = false;
+                setState(BtLinks.anyUp() ? "Phone connected to the stereo: waiting for it to connect the app" : "Waiting for the stereo to connect");
                 BluetoothSocket s = server.accept();
                 CrpSession testing = session;
                 if (testing != null) {
@@ -422,10 +554,11 @@ public class CrpService extends Service {
                 return;
             } catch (IOException | SecurityException e) {
                 if (stopping) return;
-                AppLog.add("Listening failed: " + e.getMessage());
+                if (reopening) AppLog.add("Listening again");
+                else AppLog.add("Listening failed: " + e.getMessage());
                 closeServer();
                 try {
-                    Thread.sleep(2000);
+                    Thread.sleep(reopening ? 300 : 2000);
                 } catch (InterruptedException ie) {
                     return;
                 }
@@ -543,6 +676,7 @@ public class CrpService extends Service {
                     // car mode first, so anything that sees the session connected also sees car mode on
                     CarMode.onStereoConnected(CrpService.this);
                     Hub.session = started;
+                    cancelRetry();
                     phoneLinkTries = 0;
                     applyCallAudio(CrpService.this); // first: the settings below take a few seconds
                     if (CallWatcher.active()) CallScreen.onCall(CrpService.this, true); // got in the car on a call
@@ -573,7 +707,8 @@ public class CrpService extends Service {
                 if (conn instanceof BluetoothSocket && !stopping && Actions.prefs(this).getBoolean("quit_on_disconnect", true)) {
                     CarMode.quit(this, "the stereo's connection ended");
                     // keep listening while the Bluetooth link is still up (the stereo may reconnect); stop once it's gone
-                    if (!stereoLinkUp) stopIfOnDemand();
+                    if (!stereoLinkUp && !BtLinks.anyUp()) stopIfOnDemand();
+                    else main.post(() -> scheduleAutoNudge(stereoAddress(this))); // still connected: get the app back
                 } else {
                     CarMode.onStereoDisconnected(this);
                 }

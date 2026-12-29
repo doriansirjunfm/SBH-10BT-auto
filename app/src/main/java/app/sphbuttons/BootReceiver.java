@@ -22,6 +22,11 @@ public class BootReceiver extends BroadcastReceiver {
                     // on demand (the default), nothing runs until the phone connects to the stereo
                     if (auto && !CrpService.onDemand(c)) CrpService.start(c);
                     break;
+                case android.bluetooth.BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED:
+                case android.bluetooth.BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED:
+                    // connected for music only or calls only: start just the same (the ACL event may have been missed)
+                    if (intent.getIntExtra(android.bluetooth.BluetoothProfile.EXTRA_STATE, -1) != android.bluetooth.BluetoothProfile.STATE_CONNECTED) return;
+                    // fall through
                 case BluetoothDevice.ACTION_ACL_CONNECTED: {
                     BluetoothDevice d = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
                     if (!auto || CrpService.running || !CrpService.looksLikeStereo(c, d)) return;
@@ -36,7 +41,7 @@ public class BootReceiver extends BroadcastReceiver {
             // Android may refuse to start a background service (battery limits still on): ask with a tap instead.
             AppLog.init(c);
             AppLog.add("Could not start automatically (" + a + "): " + e.getMessage());
-            if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(a)) askToConnect(c);
+            if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) askToConnect(c);
         }
     }
 

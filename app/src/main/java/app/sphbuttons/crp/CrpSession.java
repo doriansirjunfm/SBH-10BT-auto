@@ -573,11 +573,22 @@ public final class CrpSession {
      * @return true if the stereo's call link is now as asked
      */
     public boolean setPhoneLink(boolean connect) throws IOException, InterruptedException {
+        return setLink(PhoneLink.CALLS, connect);
+    }
+
+    /** Asks the stereo to connect its music link to this phone (it is never disconnected from here). */
+    public boolean connectMusicLink() throws IOException, InterruptedException {
+        return setLink(PhoneLink.MUSIC, true);
+    }
+
+    private boolean setLink(int which, boolean connect) throws IOException, InterruptedException {
         if (!isStarted()) return false;
-        if (!atLeast(3, 0)) return phoneLinkResult(false, "This stereo can't switch its phone link from the app");
+        boolean music = which == PhoneLink.MUSIC;
+        String done = music ? "Music connected" : connect ? "Calls use the stereo" : "Calls stay on the phone";
+        if (!atLeast(3, 0)) return linkResult(which, false, music ? "This stereo can't connect its music link from the app" : "This stereo can't switch its phone link from the app");
         try {
             phoneLink.parseStatus(request(Frame.of(0x10, 0x02, 0x85), 0x11, 0x02, 0xE5).data);   // PHONE_SETTING_STATUS
-            if (!phoneLink.allowed) return phoneLinkResult(false, "The stereo isn't accepting phone link changes right now");
+            if (!(music ? phoneLink.musicAllowed : phoneLink.allowed)) return linkResult(which, false, music ? "The stereo isn't accepting music link changes right now" : "The stereo isn't accepting phone link changes right now");
             Frame list = request(Frame.of(0x30, 0x01, 0x82, 0, 0), 0x31, 0x01, 0xE2);            // paired devices: how many
             int count = list.data.length >= 5 ? list.u(3) << 8 | list.u(4) : 0;
             PhoneLink.Device me = null;
@@ -586,17 +597,26 @@ public final class CrpSession {
                         request(Frame.of(0x30, 0x01, 0x83, 0, i, 0, 0, i >> 8, i & 0xFF), 0x31, 0x01, 0xE3).data);
                 if (d != null && d.thisPhone && d.address.length() == 17) me = d;
             }
-            if (me == null) return phoneLinkResult(false, "The stereo's device list doesn't say which phone this is");
-            if (me.phoneConnected == connect) return phoneLinkResult(true, connect ? "Calls use the stereo" : "Calls stay on the phone");
+            if (me == null) return linkResult(which, false, "The stereo's device list doesn't say which phone this is");
+            if ((music ? me.audioConnected : me.phoneConnected) == connect) return linkResult(which, true, done);
             phoneLink.lastResult = -1;
-            request(PhoneLink.command(me.address, connect), 0x23, 0x05, 0xC3);
+            request(PhoneLink.command(me.address, connect, which), 0x23, 0x05, 0xC3);
             for (int i = 0; i < 100 && phoneLink.lastResult < 0 && isStarted(); i++) Thread.sleep(100);
-            if (phoneLink.lastResult == 1) return phoneLinkResult(true, connect ? "Calls use the stereo" : "Calls stay on the phone");
-            return phoneLinkResult(false, phoneLink.lastResult == 0 ? "The stereo refused to change its phone link" : "The stereo didn't confirm the phone link change");
+            if (phoneLink.lastResult == 1) return linkResult(which, true, done);
+            String what = music ? "music" : "phone";
+            return linkResult(which, false, phoneLink.lastResult == 0 ? "The stereo refused to change its " + what + " link" : "The stereo didn't confirm the " + what + " link change");
         } catch (IOException e) {
             if (!isStarted()) throw e;
-            return phoneLinkResult(false, "The stereo didn't answer about its phone link");
+            return linkResult(which, false, music ? "The stereo didn't answer about its music link" : "The stereo didn't answer about its phone link");
         }
+    }
+
+    private boolean linkResult(int which, boolean ok, String status) {
+        if (which == PhoneLink.CALLS) return phoneLinkResult(ok, status);
+        phoneLink.musicStatus = status;
+        info("Music link", status);
+        listener.onStereoStateChanged();
+        return ok;
     }
 
     private boolean phoneLinkResult(boolean ok, String status) {

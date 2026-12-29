@@ -165,6 +165,10 @@ Protocol 3 and newer. Decoded from Smart Sync's Bluetooth screen; not yet confir
 4. `22 05 03 [address (18), 0 disconnect / 1 connect, 1 calls / 2 music / 0 both]` → `23 05 C3`, then the result
    `23 05 03 [1] 1 done / 0 refused` (acked `22 05 C3`).
 
+Since 0.12 the app also uses `2 music` with `1 connect` (never disconnect) for the Connect button next to a missing
+music link; it checks [3] bit 1 first. Before the app's own connection is up none of this is reachable, so the app
+then asks Android (hidden `connect()` on the A2DP / hands-free proxy, refused on newer Android) or opens Bluetooth settings.
+
 ## Radio and the stereo's keys
 
 - **Keys** `20 00 00 [code]` (DEVICE_CONTROL_COMMAND): 0 band, 2 preset up, 3 preset down, 4 tune up one step,

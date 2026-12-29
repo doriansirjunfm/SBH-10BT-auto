@@ -10,7 +10,12 @@ whatever apps you already use:
 - Google Assistant with the phone's microphone by default (stereo microphone optional).
 - Phone calls on the car screen with the phone app's own buttons (Settings > Voice > Phone calls), the display
   kept sideways, and a choice of the stereo or the phone for calls.
-- Connects automatically when the phone's Bluetooth connects to the stereo.
+- Connects automatically when the phone's Bluetooth connects to the stereo, for music only, calls only or both,
+  and keeps trying (nudging the stereo and reopening its listening socket) for as long as the phone stays
+  connected to it, so a stereo that doesn't open the app's connection the first time gets it a little later.
+- Icons at the top show what's connected: music, calls and the app's own link. Tap a faded one (or Connect on
+  the status card) to connect it: the stereo is asked to connect its missing link as Smart Sync's Bluetooth
+  screen does, or, before the app is connected, Android is asked (or Bluetooth settings open where it won't).
 - A car screen in the spirit of Android Auto: navigation, now playing and messages at a glance, a rail of
   large buttons, voice replies through each messaging app's own reply action, favorite contacts, and
   your chosen car apps. Apps open full screen; an optional car bar (off by default, since the stereo's

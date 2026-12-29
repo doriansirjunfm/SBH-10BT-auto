@@ -147,7 +147,8 @@ class FakeStereo implements Runnable {
             String addr = new String(f.data, 1, 17, "US-ASCII");
             phoneCommands.add(addr + " " + f.u(19) + " " + f.u(20) + (f.data[18] == 0 && f.data.length == 21 ? "" : " BAD"));
             send(Frame.of(0x23, 0x05, 0xC3, 1));
-            if (addr.equals(THIS_PHONE)) callsConnected = f.u(19) == 1;
+            if (addr.equals(THIS_PHONE) && f.u(20) == 2) musicConnected = f.u(19) == 1;
+            else if (addr.equals(THIS_PHONE)) callsConnected = f.u(19) == 1;
             byte[] p = new byte[21];
             p[0] = 1; // OK
             System.arraycopy(f.data, 1, p, 1, 18);
@@ -197,7 +198,7 @@ class FakeStereo implements Runnable {
     // ---- the hands-free link: two paired phones, the second is the one running this session
     static final String OTHER_PHONE = "11:11:11:11:11:11", THIS_PHONE = "22:22:22:22:22:22";
     final List<String> phoneCommands = Collections.synchronizedList(new ArrayList<>());
-    volatile boolean callsConnected = true, phoneLinkAllowed = true;
+    volatile boolean callsConnected = true, musicConnected = true, phoneLinkAllowed = true;
 
     Frame phoneStatus(int d0) {
         // the other phone stays connected for calls throughout, so the count never reaches 0 while it is there
@@ -216,7 +217,7 @@ class FakeStereo implements Runnable {
         p[3] = (byte) index;
         System.arraycopy(addr, 0, p, 4, 17);
         p[22] = 0x03;                                                    // DATA[23]: supports calls and music
-        p[23] = (byte) (me ? 0x04 | (callsConnected ? 1 : 0) : otherPhoneConnected ? 1 : 0); // DATA[24]: connected
+        p[23] = (byte) (me ? (musicConnected ? 0x04 : 0) | (callsConnected ? 1 : 0) : otherPhoneConnected ? 1 : 0); // DATA[24]: connected
         p[24] = (byte) (me ? 0x07 : 0);                                  // DATA[25]: this session
         System.arraycopy(name, 0, p, 25, name.length);
         return Frame.of(0x31, 0x01, 0xE3, p);

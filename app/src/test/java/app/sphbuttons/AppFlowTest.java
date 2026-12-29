@@ -464,6 +464,36 @@ public class AppFlowTest {
     }
 
     @Test
+    public void connectOnTheMusicChipAsksTheStereoToConnectItsMusicLinkOnly() throws Exception {
+        stereo.musicConnected = false;
+        connectStereo();
+        waitFor("startup requests done", () -> AppLog.recent(200).contains("Stereo settings answered"));
+        assertEquals("Asking the stereo to connect music", CrpService.connectLink(app, true));
+        waitFor("music link back", () -> stereo.musicConnected);
+        assertEquals("only this phone, connect, music only",
+                java.util.Collections.singletonList(FakeStereo.THIS_PHONE + " 1 2"), new java.util.ArrayList<>(stereo.phoneCommands));
+        assertTrue("calls left alone", stereo.callsConnected);
+        waitFor("said so", () -> "Music connected".equals(Hub.session.phoneLink.musicStatus));
+
+        // already connected: nothing more is sent
+        CrpService.connectLink(app, true);
+        Thread.sleep(800);
+        assertEquals(1, stereo.phoneCommands.size());
+    }
+
+    @Test
+    public void connectOnTheCallsChipPutsCallsBackOnTheStereo() throws Exception {
+        Actions.prefs(app).edit().putString("call_audio", "speaker").apply();
+        connectStereo();
+        waitFor("call link off", () -> !stereo.callsConnected);
+        String r = CrpService.connectLink(app, false);
+        assertTrue(r, r.startsWith("Asking the stereo to connect calls"));
+        assertEquals("stereo", CallScreen.callAudio(app));
+        waitFor("call link back", () -> stereo.callsConnected);
+        assertEquals(FakeStereo.THIS_PHONE + " 1 1", stereo.phoneCommands.get(stereo.phoneCommands.size() - 1));
+    }
+
+    @Test
     public void byDefaultTheStereosCallLinkIsLeftAlone() throws Exception {
         connectStereo();
         waitFor("settings asked for", () -> stereo.saw(0x34, 0x09, 0x80));
