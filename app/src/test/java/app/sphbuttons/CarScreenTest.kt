@@ -73,6 +73,26 @@ class CarScreenRenderTest {
     fun landscape() = panels("land")
 
     @Test
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    fun callInLandscape() {
+        val app = RuntimeEnvironment.getApplication()
+        fun pi(n: Int) = android.app.PendingIntent.getBroadcast(app, n, android.content.Intent("x$n"), android.app.PendingIntent.FLAG_IMMUTABLE)
+        fun action(t: String, n: Int) = android.app.Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(app, android.R.drawable.ic_menu_call), t, pi(n)).build()
+        val n = android.app.Notification.Builder(app, "c").setSmallIcon(android.R.drawable.sym_action_call)
+            .setCategory(android.app.Notification.CATEGORY_CALL).setContentTitle("Alex Rivera").build()
+        n.actions = arrayOf(action("Hang up", 1), action("Speaker", 2), action("Mute", 3))
+        rule.runOnUiThread {
+            CallWatcher.onPosted(app, android.service.notification.StatusBarNotification("com.samsung.android.dialer", "d", 1, null,
+                android.os.Process.myUid(), 0, 0, n, android.os.Process.myUserHandle(), System.currentTimeMillis()))
+            rule.activity.show(CarActivity.HOME)
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Hang up").assertExists()
+        shot("car2_call_land")
+        rule.runOnUiThread { CallScreen.quit(app) }
+    }
+
+    @Test
     @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
     fun knobRing() {
         val a = rule.activity

@@ -131,6 +131,44 @@ Equalizer presets: 0 super bass, 1 powerful, 2 natural, 3 vocal, 10 flat, 11 cus
 16 dynamic (others are regional). The "other" set is super bass, powerful, dynamic, natural, vocal, vivid,
 custom 1, custom 2, flat. The 13 band labels (50 Hz ... 12.5 kHz) are assumed, not read from the stereo.
 
+## All other settings (Smart Sync's settings screens; used since 0.10)
+
+Read `34 TT req` → reply `35 TT (E0 | req & 1F)`; after a change the stereo sends `35 TT notif` (no ack).
+Change `22 ST sd [prefix..., value]`. The full table (about 70 settings, with value positions, ranges and option
+codes) is `app/src/main/java/app/sphbuttons/crp/StereoSettings.java`. Groups and their packet types:
+
+| Group | Read type | Change type | Examples |
+|---|---|---|---|
+| System | `34 00 80-8D` | `22 00 00-0D` | beep, mute/attenuate, power save, BT audio, AUX, app auto start, steering remote, display off, distance unit |
+| Sound and speakers | `34 01 83-91` | `22 01 04-21` | subwoofer phase, listening position, time alignment, auto EQ, ALC, SLA, beat blaster, speaker levels `[speaker, level]` |
+| Illumination | `34 02 80-8E` | `22 02 00-0D` | colour (key/display `[target, colour]`, common), phone and message colours, dimmer, brightness `[min, max, current]` |
+| Radio functions | `34 04 80` → `[source, BSM, local, FM, REG, TA, AF, news, alarm, PCH]` | `22 04 00 [source, function, value]` | local 0-4, FM music/standard/talk, TA, AF, BSM (function 0), PTY search (function 9) |
+| Parking sensor | `34 05 8x` | `22 06 0x` | |
+| Navigation voice | `34 06 8x` | `22 07 0x` | |
+| Initial | `34 07 80-85` | `22 08 00-05` | FM/AM step, rear output, menu language, DAB antenna |
+| Phone | `34 08 80-81` | `22 05 04-05` | auto answer, auto pairing |
+| Sound FX | `34 09 80-85` | `22 09 00-05` | Super Todoroki 0-3, small car TA `[type, seat, 4 steps]`, live simulation `[field, effect]`, karaoke, mic volume, vocal cancel |
+
+Notification d0s mostly equal `req & 1F`; illumination's are one lower from dimmer on (dimmer 03, brightness 04 ...).
+
+## The stereo's phone-call link (used since 0.11)
+
+The stereo keeps separate links to a phone for calls (HFP) and music (A2DP), and can switch the call link alone.
+Protocol 3 and newer. Decoded from Smart Sync's Bluetooth screen; not yet confirmed on a real SPH-10BT.
+
+1. `10 02 85` → `11 02 E5` (also sent as notification `11 02 05`, acked `10 02 C5`): [3] bit 0 phone link changes
+   allowed, bit 1 music link changes allowed; [4] bits 2-3 phones connected for calls (0 none, 1 some, 2 full).
+2. `30 01 82 [0, 0]` → `31 01 E2`: [3..4] number of paired devices.
+3. `30 01 83 [request id (2), 0, 0, index from 1 (2)]` → `31 01 E3`: [5..22] Bluetooth address (text, 0-ended),
+   [23] supports bit 0 calls, bit 1 music; [24] connected bits 0-1 calls, bit 2 music;
+   [25] bit 0 **this phone (the one running this session)**, bit 1 last music device, bit 2 music in focus; [26..] name.
+4. `22 05 03 [address (18), 0 disconnect / 1 connect, 1 calls / 2 music / 0 both]` → `23 05 C3`, then the result
+   `23 05 03 [1] 1 done / 0 refused` (acked `22 05 C3`).
+
+Since 0.12 the app also uses `2 music` with `1 connect` (never disconnect) for the Connect button next to a missing
+music link; it checks [3] bit 1 first. Before the app's own connection is up none of this is reachable, so the app
+then asks Android (hidden `connect()` on the A2DP / hands-free proxy, refused on newer Android) or opens Bluetooth settings.
+
 ## Radio and the stereo's keys
 
 - **Keys** `20 00 00 [code]` (DEVICE_CONTROL_COMMAND): 0 band, 2 preset up, 3 preset down, 4 tune up one step,

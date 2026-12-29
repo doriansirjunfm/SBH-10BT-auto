@@ -124,6 +124,7 @@ class MainActivity : ComponentActivity() {
         if (!CrpService.running && hasBluetoothPermission() && autoStart() && !CrpService.onDemand(this)) CrpService.start(this)
         getSystemService(android.app.NotificationManager::class.java).cancel(2) // "tap to connect", if shown
         PhoneListener.wake(this)
+        if (hasBluetoothPermission()) BtLinks.start(this, null) // music / calls icons at the top
         app.sphbuttons.ui.AppState.bump()
     }
 
@@ -180,6 +181,33 @@ class MainActivity : ComponentActivity() {
 
     fun nudge(address: String) {
         startForegroundService(Intent(this, CrpService::class.java).setAction(CrpService.ACTION_NUDGE).putExtra(CrpService.EXTRA_ADDRESS, address))
+    }
+
+    /** "Connect now": reopen the app's listening and nudge the stereo at once (starts the service if needed). */
+    fun retryConnect() {
+        if (!hasBluetoothPermission()) {
+            askPermissions()
+            return
+        }
+        startForegroundService(Intent(this, CrpService::class.java).setAction(CrpService.ACTION_RETRY))
+        Toast.makeText(this, "Connecting to the stereo\u2026", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Connect the stereo's missing music or calls link; Bluetooth settings if neither the stereo nor Android can. */
+    fun connectLink(music: Boolean) {
+        if (!hasBluetoothPermission()) {
+            askPermissions()
+            return
+        }
+        val r = CrpService.connectLink(this, music)
+        if (r != null) {
+            Toast.makeText(this, r, Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(this, "Tap the stereo in Bluetooth settings (or its gear) and turn on " + (if (music) "Media audio" else "Calls"), Toast.LENGTH_LONG).show()
+            open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+        }
+        if (!Hub.connected()) retryConnect() // the app's own link too, while at it
+        BtLinks.refresh(this)
     }
 
     fun setTestServer(on: Boolean) {
@@ -375,6 +403,7 @@ fun SettingsScreen(a: MainActivity, initialCrash: String?) {
                         IconButton(onClick = { page = null }) { Icon(icon(R.drawable.ic_arrow_back), contentDescription = "Back") }
                     }
                 },
+                actions = { LinkIcons(a) },
                 scrollBehavior = scroll,
                 colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
@@ -402,6 +431,15 @@ fun SettingsScreen(a: MainActivity, initialCrash: String?) {
                         }
                     }
                 }
+                "stereo_settings" -> item {
+                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        StereoSettingsGroups { title, content ->
+                            SettingsGroup(title) {
+                                Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { content() }
+                            }
+                        }
+                    }
+                }
                 "voice" -> item { VoiceGroup() }
                 "messages" -> item { MessagesGroup() }
                 "buttons" -> {
@@ -413,6 +451,7 @@ fun SettingsScreen(a: MainActivity, initialCrash: String?) {
                 }
                 "stereo" -> {
                     item { StereoGroup() }
+                    item { ProfileGroup() }
                     item { ConnectionGroup() }
                 }
                 "setup" -> item { SetupGroup(a) }
@@ -462,6 +501,36 @@ fun SettingsScreen(a: MainActivity, initialCrash: String?) {
 // ---------------------------------------------------------------------------------------------- building blocks
 
 /** A titled group of settings on a rounded surface. */
+/** Phone calls while driving: where the call's sound and microphone go, and the call on the car screen. */
+@Composable
+private fun CallSettings() {
+    observeApp()
+    val c = LocalContext.current
+    val where by rememberPrefString("call_audio", "stereo")
+    // apply a change at once if the stereo is connected
+    androidx.compose.runtime.LaunchedEffect(where) { if (Hub.connected()) CrpService.applyCallAudio(c) }
+    SectionTitle("Phone calls", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
+    Text("Android uses the same device for a call's sound and its microphone, so the car speakers can't be combined with the phone's microphone. " +
+        "For calls through the car speakers, plug a microphone into the back of the stereo.",
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    RadioRows("call_audio", "stereo", listOf(
+        "stereo" to "On the stereo: its speakers and its microphone",
+        "speaker" to "On the phone: loudspeaker and phone microphone",
+        "earpiece" to "On the phone: earpiece and phone microphone"))
+    val link = Hub.session?.takeIf { it.isStarted }?.phoneLink?.status ?: ""
+    if (link.isNotEmpty()) Text("Stereo: $link", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    ListItem(
+        headlineContent = { Text("If calls still go to the stereo") },
+        supportingContent = { Text("Open Bluetooth settings, tap the gear next to the stereo and turn off Calls. Music and this app keep working.") },
+        leadingContent = { Icon(icon(R.drawable.ic_bluetooth), contentDescription = null) },
+        colors = rowColors,
+        modifier = Modifier.clickable { c.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+    )
+    SwitchRow("Show calls on the car screen", "calls_on_car_screen", true, "With the phone app's own buttons, instead of its portrait call screen")
+    SwitchRow("Keep the display sideways during calls", "call_keep_sideways", true, "If the phone was sideways when the call started")
+}
+
 /** A page of settings, opened from the main list. */
 data class SettingsPage(val id: String, val title: String, val icon: Int, val summary: String)
 
@@ -470,6 +539,7 @@ val SETTINGS_PAGES = listOf(
     SettingsPage("apps", "Your apps", R.drawable.ic_apps, "Navigation, music, custom app, home address, favorite"),
     SettingsPage("music", "Music", R.drawable.ic_music_note, "Which app is followed, stereo source"),
     SettingsPage("sound", "Stereo sound", R.drawable.ic_tune, "Equalizer, fader and balance, loudness, volume"),
+    SettingsPage("stereo_settings", "Stereo settings", R.drawable.ic_radio, "Sound FX, illumination, radio, system: as in Smart Sync"),
     SettingsPage("voice", "Voice", R.drawable.ic_mic, "Microphone and assistant"),
     SettingsPage("messages", "Messages", R.drawable.ic_chat, "Alerts, reading aloud, auto-reply"),
     SettingsPage("buttons", "Stereo buttons", R.drawable.ic_dialpad, "What each button does"),
@@ -602,6 +672,58 @@ private fun StepMark(done: Boolean) {
 @Composable
 private fun icon(res: Int): Painter = painterResource(res)
 
+// ---------------------------------------------------------------------------------------------- links
+
+/** One of the three connections to the stereo: the phone's music and calls links, and this app's own. */
+private data class Link(val label: String, val icon: Int, val up: Boolean, val connecting: Boolean, val connect: () -> Unit)
+
+private fun links(a: MainActivity): List<Link> = listOf(
+    Link("Music", R.drawable.ic_music_note, BtLinks.musicUp(), BtLinks.music == android.bluetooth.BluetoothProfile.STATE_CONNECTING) { a.connectLink(true) },
+    Link("Calls", R.drawable.ic_phone, BtLinks.callsUp(), BtLinks.calls == android.bluetooth.BluetoothProfile.STATE_CONNECTING) { a.connectLink(false) },
+    Link("App", R.drawable.ic_bluetooth, Hub.connected(), false) { a.retryConnect() },
+)
+
+/** Small icons at the top: lit when connected, faded when not. Tap a faded one to connect it. */
+@Composable
+fun LinkIcons(a: MainActivity) {
+    observeApp()
+    links(a).forEach { l ->
+        IconButton(onClick = {
+            if (l.up) Toast.makeText(a, "${l.label}: connected", Toast.LENGTH_SHORT).show() else l.connect()
+        }) {
+            Icon(icon(l.icon), contentDescription = "${l.label}: " + if (l.up) "connected" else "not connected, tap to connect",
+                tint = if (l.up) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f))
+        }
+    }
+}
+
+/** On the status card: what's connected, with Connect next to whatever isn't. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LinksRow(a: MainActivity) {
+    observeApp()
+    val all = links(a)
+    val on = MaterialTheme.colorScheme.onPrimaryContainer
+    val summary = when {
+        BtLinks.musicUp() && BtLinks.callsUp() -> "Phone connected to the stereo for music and calls"
+        BtLinks.musicUp() -> "Phone connected to the stereo for music only"
+        BtLinks.callsUp() -> "Phone connected to the stereo for calls only"
+        BtLinks.music == -1 && BtLinks.calls == -1 -> "Bluetooth links: unknown"
+        else -> "Phone not connected to the stereo"
+    }
+    Text(summary, style = MaterialTheme.typography.bodyMedium, color = on)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        all.forEach { l ->
+            FilterChip(
+                selected = l.up,
+                onClick = { if (!l.up) l.connect() },
+                label = { Text(if (l.up) "${l.label} \u2713" else if (l.connecting) "${l.label}: connecting\u2026" else "${l.label}: Connect") },
+                leadingIcon = { Icon(icon(l.icon), contentDescription = null, modifier = Modifier.size(18.dp)) },
+            )
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------- groups
 
 @Composable
@@ -619,6 +741,7 @@ fun StatusCard(a: MainActivity, onConnect: () -> Unit) {
             if (Messages.latestText.isNotEmpty()) {
                 Text("Latest message: ${Messages.latestFrom} (${Messages.latestApp})", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
+            LinksRow(a)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { a.toggleService() }) { Text(if (running) "Stop" else "Start") }
@@ -751,8 +874,9 @@ fun MusicGroup() {
 }
 
 @Composable
-fun VoiceGroup() = SettingsGroup("Voice", "Phone calls always use the stereo for both sound and microphone while the phone is connected to it. That's how Bluetooth calling works, so without a stereo mic, take calls on the phone.") {
+fun VoiceGroup() = SettingsGroup("Voice", "Which microphone the assistant and voice replies use, which assistant opens, and where phone calls go.") {
     RadioRows("mic", "phone", listOf("phone" to "Phone's microphone", "stereo" to "Stereo's microphone (needs a mic plugged into the stereo)"))
+    CallSettings()
     val c = LocalContext.current
     SectionTitle("Assistant for the mic buttons", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
     RadioRows("assistant_app", "auto", listOf("auto" to "Automatic: the phone's default assistant, as holding the side button (Gemini)") +
@@ -776,6 +900,25 @@ fun MessagesGroup() = SettingsGroup("Messages", "Works with texting and chat app
     SwitchRow("Switch the stereo to its speech source while reading", "reading_source", true)
     SwitchRow("Auto-reply while driving", "auto_reply", false, "Once per person per drive, never to group chats")
     TextPref("Auto-reply text", "auto_reply_text", supporting = "Blank for \u201C${AutoReply.DEFAULT_TEXT}\u201D")
+}
+
+@Composable
+fun ProfileGroup() {
+    observeApp()
+    val c = LocalContext.current
+    var shown by remember { mutableStateOf(0) }
+    val summary = remember(shown, AppLog.state) { Profile.summary(c) }
+    SettingsGroup("Settings profile", "Keeps your settings when the car turns off: the app saves them as they change (in the app or on the stereo) and sets them again each time the stereo connects. Radio presets can't be included; the stereo keeps those itself.") {
+        SwitchRow("Restore settings on connect", Profile.KEY_ON, true, summary)
+        SwitchRow("Stereo volume", Profile.KEY_VOLUME, true, "Needs a stereo that reports its volume (protocol 4.1)")
+        SwitchRow("Sound", Profile.KEY_SOUND, true, "Equalizer and custom bands, fader/balance, subwoofer, bass boost, loudness, sound retriever")
+        SwitchRow("Phone call and music volume", Profile.KEY_PHONE, true, "The phone's own volume while it plays through the stereo")
+        ClickRow("Forget saved settings", "The next connection saves the stereo's settings as they are then") {
+            Profile.forget(c)
+            shown++
+            Toast.makeText(c, "Saved settings forgotten", Toast.LENGTH_SHORT).show()
+        }
+    }
 }
 
 @Composable

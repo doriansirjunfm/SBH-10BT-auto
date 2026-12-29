@@ -37,6 +37,9 @@ public final class CrpSession {
         /** Sound settings or the radio changed (see {@link CrpSession#audio}, {@link CrpSession#tuner}). */
         default void onStereoStateChanged() {}
 
+        /** The stereo's hands-free (phone call) link changed: how many phones are connected for calls. */
+        default void onHandsFreeChanged(CrpSession session, int phones) {}
+
         /** The stereo now lets the phone read and change its sound settings: request them. */
         default void onAudioAvailable(CrpSession session) {}
     }
@@ -45,6 +48,10 @@ public final class CrpSession {
     public final AudioState audio = new AudioState();
     /** The stereo's radio, while the source is the tuner. */
     public final TunerState tuner = new TunerState();
+    /** The stereo's other settings (Sound FX, illumination, radio functions, system...), as it answers them. */
+    public final StereoSettings settings = new StereoSettings();
+    /** The stereo's phone-call link to this phone. */
+    public final PhoneLink phoneLink = new PhoneLink();
     private volatile int volume = -1, maxVolume = -1;
 
     /** Source codes used by the stereo. */
@@ -297,7 +304,9 @@ public final class CrpSession {
             responses.offer(f);
             return;
         }
-        if (audio.handle(f) | tuner.handle(f)) listener.onStereoStateChanged();
+        int handsFree = phoneLink.handsFree;
+        if (audio.handle(f) | tuner.handle(f) | settings.handle(f) | phoneLink.handle(f)) listener.onStereoStateChanged();
+        if (phoneLink.handsFree != handsFree) listener.onHandsFreeChanged(this, phoneLink.handsFree);
         Integer ack = PacketNames.ACKS.get(f.key());
         if (ack != null) {
             int aid = (ack >> 16) & 0xFF, atype = (ack >> 8) & 0xFF, ad0 = ack & 0xFF;
@@ -518,8 +527,9 @@ public final class CrpSession {
     /** Sets the volume directly (protocol 4.1). */
     public boolean setVolume(int v) throws IOException {
         if (!isStarted() || !atLeast(4, 1)) return false;
-        send(Frame.of(0x20, 0x00, 0x0B, Math.max(0, v)));
-        volume = v;
+        int level = Math.max(0, Math.min(v, maxVolume > 0 ? maxVolume : 0xFF));
+        send(Frame.of(0x20, 0x00, 0x0B, level));
+        volume = level;
         return true;
     }
 
@@ -537,6 +547,91 @@ public final class CrpSession {
         if (audio.hasBassBoost) { send(Frame.of(0x34, 0x01, 0x89)); Thread.sleep(150); }
         if (audio.hasLoudness) { send(Frame.of(0x34, 0x01, 0x8A)); Thread.sleep(150); }
         if (audio.hasSoundRetriever && v4()) send(Frame.of(0x34, 0x01, 0x92));
+    }
+
+    /**
+     * Asks for every other setting Smart Sync offers (about 60 requests, spaced out); the stereo answers
+     * the ones it has, and only those are shown. Protocol 4 (most of these are protocol 4 packets).
+     */
+    public void requestAllSettings() throws IOException, InterruptedException {
+        if (!isStarted() || !atLeast(2, 0)) return;
+        int before = settings.answeredCount();
+        for (int[] r : StereoSettings.requests()) {
+            if (!isStarted()) return;
+            send(Frame.of(0x34, r[0], r[1]));
+            Thread.sleep(60);
+        }
+        Thread.sleep(500);
+        info("Stereo settings answered", String.valueOf(settings.answeredCount() - before));
+    }
+
+    /**
+     * Connects or disconnects only this phone's call link on the stereo, as Smart Sync's Bluetooth
+     * screen does: ask whether it may, find this phone in the stereo's device list (the entry marked as
+     * running this session), send the request, wait for the result. Runs on the sending thread.
+     *
+     * @return true if the stereo's call link is now as asked
+     */
+    public boolean setPhoneLink(boolean connect) throws IOException, InterruptedException {
+        return setLink(PhoneLink.CALLS, connect);
+    }
+
+    /** Asks the stereo to connect its music link to this phone (it is never disconnected from here). */
+    public boolean connectMusicLink() throws IOException, InterruptedException {
+        return setLink(PhoneLink.MUSIC, true);
+    }
+
+    private boolean setLink(int which, boolean connect) throws IOException, InterruptedException {
+        if (!isStarted()) return false;
+        boolean music = which == PhoneLink.MUSIC;
+        String done = music ? "Music connected" : connect ? "Calls use the stereo" : "Calls stay on the phone";
+        if (!atLeast(3, 0)) return linkResult(which, false, music ? "This stereo can't connect its music link from the app" : "This stereo can't switch its phone link from the app");
+        try {
+            phoneLink.parseStatus(request(Frame.of(0x10, 0x02, 0x85), 0x11, 0x02, 0xE5).data);   // PHONE_SETTING_STATUS
+            if (!(music ? phoneLink.musicAllowed : phoneLink.allowed)) return linkResult(which, false, music ? "The stereo isn't accepting music link changes right now" : "The stereo isn't accepting phone link changes right now");
+            Frame list = request(Frame.of(0x30, 0x01, 0x82, 0, 0), 0x31, 0x01, 0xE2);            // paired devices: how many
+            int count = list.data.length >= 5 ? list.u(3) << 8 | list.u(4) : 0;
+            PhoneLink.Device me = null;
+            for (int i = 1; i <= count && i <= 20 && me == null; i++) {
+                PhoneLink.Device d = PhoneLink.Device.parse(
+                        request(Frame.of(0x30, 0x01, 0x83, 0, i, 0, 0, i >> 8, i & 0xFF), 0x31, 0x01, 0xE3).data);
+                if (d != null && d.thisPhone && d.address.length() == 17) me = d;
+            }
+            if (me == null) return linkResult(which, false, "The stereo's device list doesn't say which phone this is");
+            if ((music ? me.audioConnected : me.phoneConnected) == connect) return linkResult(which, true, done);
+            phoneLink.lastResult = -1;
+            request(PhoneLink.command(me.address, connect, which), 0x23, 0x05, 0xC3);
+            for (int i = 0; i < 100 && phoneLink.lastResult < 0 && isStarted(); i++) Thread.sleep(100);
+            if (phoneLink.lastResult == 1) return linkResult(which, true, done);
+            String what = music ? "music" : "phone";
+            return linkResult(which, false, phoneLink.lastResult == 0 ? "The stereo refused to change its " + what + " link" : "The stereo didn't confirm the " + what + " link change");
+        } catch (IOException e) {
+            if (!isStarted()) throw e;
+            return linkResult(which, false, music ? "The stereo didn't answer about its music link" : "The stereo didn't answer about its phone link");
+        }
+    }
+
+    private boolean linkResult(int which, boolean ok, String status) {
+        if (which == PhoneLink.CALLS) return phoneLinkResult(ok, status);
+        phoneLink.musicStatus = status;
+        info("Music link", status);
+        listener.onStereoStateChanged();
+        return ok;
+    }
+
+    private boolean phoneLinkResult(boolean ok, String status) {
+        phoneLink.status = status;
+        info("Phone calls", status);
+        listener.onStereoStateChanged();
+        return ok;
+    }
+
+    /** Changes one of {@link StereoSettings}' settings (or runs one of its actions). */
+    public void changeSetting(StereoSettings.Def d, int value) throws IOException {
+        if (!isStarted()) return;
+        send(settings.changeFrame(d, value));
+        settings.remember(d, value);
+        listener.onStereoStateChanged();
     }
 
     /** Picks an equalizer preset (codes in {@link AudioState}). */

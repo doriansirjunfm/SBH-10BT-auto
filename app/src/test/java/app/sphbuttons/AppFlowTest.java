@@ -40,6 +40,7 @@ import java.util.function.BooleanSupplier;
 
 import app.sphbuttons.crp.AudioState;
 import app.sphbuttons.crp.CrpSession;
+import app.sphbuttons.crp.StereoSettings;
 import app.sphbuttons.crp.TunerState;
 import app.sphbuttons.crp.Frame;
 import app.sphbuttons.ui.AppState;
@@ -57,7 +58,7 @@ public class AppFlowTest {
     private static final String GOOGLE = "com.google.android.googlequicksearchbox";
 
     private Application app;
-    private boolean withSound, soundFxOnly;
+    private boolean withSound, soundFxOnly, phoneLinkAllowed = true;
     private ServiceController<CrpService> service;
     private FakeStereo stereo;
 
@@ -124,6 +125,7 @@ public class AppFlowTest {
         stereo = new FakeStereo(shadowOf(sock).getOutputStreamSink(), shadowOf(sock).getInputStreamFeeder());
         stereo.sound = withSound || soundFxOnly;
         stereo.soundFxOnly = soundFxOnly;
+        stereo.phoneLinkAllowed = phoneLinkAllowed;
         Thread t = new Thread(stereo, "fake-stereo");
         t.setDaemon(true);
         t.start();
@@ -395,6 +397,150 @@ public class AppFlowTest {
         Hub.send("test", s -> s.setFaderBalance(2, -3));
         waitFor("fader/balance on the stereo", () -> stereo.fader == 2 && stereo.balance == -3);
         waitFor("and back in the app", () -> a.fader == 2 && a.balance == -3);
+    }
+
+    @Test
+    public void allStereoSettingsAreReadAndChanged() throws Exception {
+        soundFxOnly = true;
+        connectStereo();
+        StereoSettings st = Hub.session.settings;
+        waitFor("settings answered", () -> st.value("radio_af") != null && st.value("beep") != null);
+        assertEquals(1, st.value("super_todoroki").current);
+        assertEquals(2, st.value("small_car_ta").current);
+        assertEquals(9, st.value("common_color").current);
+        assertEquals(20, st.value("brightness").current);
+        assertEquals(40, st.value("brightness").max);
+        assertEquals(1, st.value("radio_ta").current);
+        assertEquals(0, st.value("radio_reg").current);
+        assertTrue(st.hasGroup(StereoSettings.SOUND_FX));
+        assertTrue(st.hasGroup(StereoSettings.ILLUMINATION));
+        assertTrue(st.hasGroup(StereoSettings.RADIO));
+        assertTrue(st.hasGroup(StereoSettings.SYSTEM));
+        assertTrue("not answered: not shown", !st.hasGroup(StereoSettings.PHONE));
+        assertNull(st.value("key_color"));
+        assertTrue("radio actions shown with the group",
+                st.shown(StereoSettings.RADIO).contains(StereoSettings.find("radio_bsm")));
+
+        change("super_todoroki", 3);
+        waitFor("Super Todoroki on the stereo and back", () -> st.value("super_todoroki").current == 3
+                && java.util.Arrays.equals(stereo.changes.get("09 00"), new int[]{3}));
+        change("common_color", 5);
+        waitFor("colour", () -> java.util.Arrays.equals(stereo.changes.get("02 0B"), new int[]{5}));
+        change("radio_local", 2);
+        waitFor("radio local", () -> java.util.Arrays.equals(stereo.changes.get("04 00"), new int[]{0, 1, 2}));
+        change("radio_bsm", 1);
+        waitFor("BSM", () -> java.util.Arrays.equals(stereo.changes.get("04 00"), new int[]{0, 0, 1}));
+        change("small_car_ta", 3);
+        waitFor("small car TA with Smart Sync's steps", () -> java.util.Arrays.equals(stereo.changes.get("09 01"), new int[]{3, 0, 50, 66, 42, 60}));
+        change("live_simulation", 5);
+        waitFor("live simulation", () -> java.util.Arrays.equals(stereo.changes.get("09 02"), new int[]{5, 0}));
+        change("key_brightness", 7);
+        waitFor("key brightness with its target", () -> java.util.Arrays.equals(stereo.changes.get("02 07"), new int[]{0, 7}));
+        change("att_mute", 1);
+        waitFor("system", () -> java.util.Arrays.equals(stereo.changes.get("00 01"), new int[]{1}));
+    }
+
+    private void change(String id, int value) {
+        StereoSettings.Def d = StereoSettings.find(id);
+        Hub.send("test", s -> s.changeSetting(d, value));
+    }
+
+    @Test
+    public void callsOnThePhoneMakeTheStereoLetGoOfThisPhonesCallLinkOnly() throws Exception {
+        Actions.prefs(app).edit().putString("call_audio", "speaker").apply();
+        connectStereo();
+        waitFor("call link off", () -> !stereo.callsConnected);
+        assertEquals("only this phone, disconnect, calls only (1, never 0 = both or 2 = music)",
+                java.util.Collections.singletonList(FakeStereo.THIS_PHONE + " 0 1"), new java.util.ArrayList<>(stereo.phoneCommands));
+        waitFor("said so", () -> "Calls stay on the phone".equals(Hub.session.phoneLink.status));
+        waitFor("remembered", () -> Actions.prefs(app).getBoolean("phone_link_off", false));
+
+        // back to the stereo: reconnected, once
+        Actions.prefs(app).edit().putString("call_audio", "stereo").apply();
+        CrpService.applyCallAudio(app);
+        waitFor("call link back", () -> stereo.callsConnected);
+        assertEquals(FakeStereo.THIS_PHONE + " 1 1", stereo.phoneCommands.get(1));
+        waitFor("forgotten", () -> !Actions.prefs(app).getBoolean("phone_link_off", true));
+    }
+
+    @Test
+    public void connectOnTheMusicChipAsksTheStereoToConnectItsMusicLinkOnly() throws Exception {
+        connectStereo();
+        stereo.musicConnected = false; // the stereo dropped its music link; the app's own connection is up
+        waitFor("startup requests done", () -> AppLog.recent(200).contains("Stereo settings answered"));
+        assertEquals("Asking the stereo to connect music", CrpService.connectLink(app, true));
+        waitFor("music link back", () -> stereo.musicConnected);
+        assertEquals("only this phone, connect, music only",
+                java.util.Collections.singletonList(FakeStereo.THIS_PHONE + " 1 2"), new java.util.ArrayList<>(stereo.phoneCommands));
+        assertTrue("calls left alone", stereo.callsConnected);
+        waitFor("said so", () -> "Music connected".equals(Hub.session.phoneLink.musicStatus));
+
+        // already connected: nothing more is sent
+        CrpService.connectLink(app, true);
+        Thread.sleep(800);
+        assertEquals(1, stereo.phoneCommands.size());
+    }
+
+    @Test
+    public void connectOnTheCallsChipPutsCallsBackOnTheStereo() throws Exception {
+        Actions.prefs(app).edit().putString("call_audio", "speaker").apply();
+        connectStereo();
+        waitFor("call link off", () -> !stereo.callsConnected);
+        String r = CrpService.connectLink(app, false);
+        assertTrue(r, r.startsWith("Asking the stereo to connect calls"));
+        assertEquals("stereo", CallScreen.callAudio(app));
+        waitFor("call link back", () -> stereo.callsConnected);
+        assertEquals(FakeStereo.THIS_PHONE + " 1 1", stereo.phoneCommands.get(stereo.phoneCommands.size() - 1));
+    }
+
+    @Test
+    public void byDefaultTheStereosCallLinkIsLeftAlone() throws Exception {
+        connectStereo();
+        waitFor("settings asked for", () -> stereo.saw(0x34, 0x09, 0x80));
+        assertTrue(stereo.phoneCommands.isEmpty());
+        assertTrue(!stereo.saw(0x10, 0x02, 0x85));
+    }
+
+    @Test
+    public void aStereoThatKeepsReconnectingCallsIsNotFoughtForever() throws Exception {
+        Actions.prefs(app).edit().putString("call_audio", "speaker").apply();
+        connectStereo();
+        waitFor("off", () -> !stereo.callsConnected);
+        waitFor("startup requests done", () -> AppLog.recent(200).contains("Stereo settings answered"));
+        for (int i = 0; i < 3; i++) {
+            stereoReconnectsCalls();
+            waitFor("let go again", () -> {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+                return !stereo.callsConnected;
+            });
+        }
+        for (int i = 0; i < 2; i++) {
+            stereoReconnectsCalls();
+            for (int t = 0; t < 10; t++) {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+                Thread.sleep(50);
+            }
+            stereo.send(stereo.phoneStatus(0x05));
+        }
+        assertEquals("the first time, then three more", 4, stereo.phoneCommands.size());
+        assertTrue("then left connected", stereo.callsConnected);
+    }
+
+    /** The stereo connects for calls by itself, and reports it (after reporting the disconnect). */
+    private void stereoReconnectsCalls() throws Exception {
+        waitFor("disconnect reported", () -> Hub.session.phoneLink.handsFreePhones() == 0 || stereo.callsConnected);
+        stereo.callsConnected = true;
+        stereo.send(stereo.phoneStatus(0x05));
+    }
+
+    @Test
+    public void aStereoThatWontChangeItsCallLinkSaysSo() throws Exception {
+        Actions.prefs(app).edit().putString("call_audio", "speaker").apply();
+        phoneLinkAllowed = false;
+        connectStereo();
+        waitFor("explained", () -> Hub.session.phoneLink.status.contains("isn't accepting"));
+        assertTrue(stereo.phoneCommands.isEmpty());
+        assertTrue(!Actions.prefs(app).getBoolean("phone_link_off", false));
     }
 
     @Test

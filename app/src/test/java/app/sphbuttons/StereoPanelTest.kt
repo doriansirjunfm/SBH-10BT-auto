@@ -58,13 +58,15 @@ class StereoPanelTest {
             override fun onSessionStarted(s: CrpSession) {
                 Hub.session = s
                 Hub.send("sound") { it.requestAudioSettings() }
+                Hub.send("settings") { it.requestAllSettings() }
                 Hub.send("radio") { it.switchSource(CrpSession.SOURCE_RADIO) }
             }
             override fun onStereoStateChanged() = AppState.bump()
         }, cfg)
         Thread({ try { session.run() } catch (_: Exception) {} }, "crp").apply { isDaemon = true }.start()
         val until = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < until && !(session.isStarted && session.audio.loudness >= 0 && session.tuner.station.isNotEmpty())) Thread.sleep(20)
+        while (System.currentTimeMillis() < until && !(session.isStarted && session.audio.loudness >= 0 && session.tuner.station.isNotEmpty()
+                && session.settings.value("radio_af") != null)) Thread.sleep(20)
         assertTrue("connected and read", session.audio.loudness >= 0 && session.tuner.station == "KQED")
         AppState.bump()
     }
@@ -89,6 +91,21 @@ class StereoPanelTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h5200dp-port-xxhdpi")
+    fun allSettingsOnTheStereoPanel() {
+        rule.onNodeWithContentDescription("Stereo").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Super Todoroki (bass)").assertExists()
+        rule.onNodeWithText("Key and display colour").assertExists()
+        rule.onNodeWithText("Store the strongest stations as presets (BSM)").assertExists()
+        shot("car2_stereo_all_settings")
+        rule.onNodeWithText("Key and display colour").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Purple").performClick()
+        waitUntil("colour sent") { stereo.changes["02 0B"]?.contentEquals(intArrayOf(10)) == true }
+    }
+
+    @Test
     fun stereoPanel() {
         rule.onNodeWithContentDescription("Stereo").performClick()
         rule.waitForIdle()
@@ -101,7 +118,7 @@ class StereoPanelTest {
         rule.onNodeWithText("98.5 MHz").assertExists()
         rule.onAllNodesWithText("Flat")[0].performClick()
         waitUntil("flat picked") { stereo.eq == 10 }
-        rule.onNodeWithText("High").performClick()
+        rule.onAllNodesWithText("High")[0].performClick()
         waitUntil("loudness high") { stereo.loudness == 3 }
         rule.onNodeWithText("Custom 1").performClick()
         waitUntil("custom") { stereo.eq == 11 }

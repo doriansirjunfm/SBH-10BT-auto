@@ -15,6 +15,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import app.sphbuttons.ui.AppState
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -56,6 +60,7 @@ class SettingsScreenTest {
     fun everyPageOpensAndGoesBack() {
         shot("settings_dark")
         for (p in SETTINGS_PAGES) {
+            rule.onNode(hasScrollAction()).performScrollToNode(hasText(p.title))
             rule.onNodeWithText(p.title).performClick()
             rule.waitForIdle()
             rule.onAllNodesWithText(p.title).fetchSemanticsNodes().let { assert(it.isNotEmpty()) { "title of ${p.title}" } }
@@ -63,31 +68,37 @@ class SettingsScreenTest {
             shot("settings_page_${p.id}")
             rule.onNodeWithContentDescription("Back").performClick()
             rule.waitForIdle()
-            rule.onNodeWithText("Troubleshooting").assertExists()
+            rule.onNode(hasScrollAction()).performScrollToNode(hasText("Troubleshooting"))
         }
     }
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-night-xxhdpi")
     fun systemBackReturnsToTheList() {
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Voice"))
         rule.onNodeWithText("Voice").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Try it").assertExists()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
         rule.onNodeWithText("Try it").assertDoesNotExist()
-        rule.onNodeWithText("Stereo buttons").assertExists()
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Stereo buttons"))
     }
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-night-xxhdpi")
     fun changingAButtonAction() {
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Stereo buttons"))
         rule.onNodeWithText("Stereo buttons").performClick()
         rule.waitForIdle()
         val list = rule.onNode(hasScrollAction())
         list.performScrollToNode(hasText("Navi (hold)"))
-        rule.onNodeWithText("Navi", useUnmergedTree = true).performClick()
-        rule.onNode(hasText("Open music app") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).performClick()
+        // by its click action: after the scroll the row can sit under the top bar, where a tap would hit the bar
+        rule.onNode(hasText("Navi") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        // the dialog's list is taller than the test screen since "Navigate to home address" was added
+        val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+        rule.onNode(hasScrollAction() and hasAnyDescendant(radio)).performScrollToNode(hasText("Open music app"))
+        rule.onNode(hasText("Open music app") and radio).performSemanticsAction(SemanticsActions.OnClick)
         val c = RuntimeEnvironment.getApplication()
         assertEquals("open_music_app", Actions.actionFor(c, "NAVI"))
         rule.waitForIdle()

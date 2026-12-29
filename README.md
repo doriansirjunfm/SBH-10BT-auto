@@ -8,7 +8,14 @@ whatever apps you already use:
   closed, and the stereo can show its song details. Other apps with media sessions (Teams, browsers) are ignored.
 - Any texting or chat app: new messages alert the stereo and can be read aloud through the car speakers.
 - Google Assistant with the phone's microphone by default (stereo microphone optional).
-- Connects automatically when the phone's Bluetooth connects to the stereo.
+- Phone calls on the car screen with the phone app's own buttons (Settings > Voice > Phone calls), the display
+  kept sideways, and a choice of the stereo or the phone for calls.
+- Connects automatically when the phone's Bluetooth connects to the stereo, for music only, calls only or both,
+  and keeps trying (nudging the stereo and reopening its listening socket) for as long as the phone stays
+  connected to it, so a stereo that doesn't open the app's connection the first time gets it a little later.
+- Icons at the top show what's connected: music, calls and the app's own link. Tap a faded one (or Connect on
+  the status card) to connect it: the stereo is asked to connect its missing link as Smart Sync's Bluetooth
+  screen does, or, before the app is connected, Android is asked (or Bluetooth settings open where it won't).
 - A car screen in the spirit of Android Auto: navigation, now playing and messages at a glance, a rail of
   large buttons, voice replies through each messaging app's own reply action, favorite contacts, and
   your chosen car apps. Apps open full screen; an optional car bar (off by default, since the stereo's
@@ -18,9 +25,17 @@ whatever apps you already use:
   (frequency, station name, tune, seek, presets, band) and sound settings (equalizer presets and the
   13-band custom EQ, fader/balance, bass boost, loudness, sound retriever, subwoofer), decoded from Smart
   Sync. Only what the stereo reports it supports is shown.
+- All of Smart Sync's stereo settings (Settings > Stereo settings, and the car screen's Stereo panel):
+  Sound FX (Super Todoroki, small car time alignment, live simulation, karaoke), illumination colours,
+  dimmer and brightness, radio functions (local, TA, AF, regional, BSM, PTY search), system options, phone,
+  speaker setup. The app asks the stereo for all of them and shows the ones it answers.
 - Nothing runs between drives (by default): Android wakes the app when the phone's Bluetooth connects to the
   stereo, and it stops again when the stereo goes, so there is no notification while you're away from the car.
   This needs the app's battery limits off; otherwise a "tap to connect" notification appears instead.
+- A settings profile: the stereo's volume and sound settings (EQ and custom bands, fader/balance, subwoofer,
+  bass boost, loudness, sound retriever) and the phone's call and music volume are saved as they change and set
+  again each time the stereo connects, so turning the car off resets nothing. Radio presets can't be written
+  over the protocol; if the stereo forgets those, check that its yellow (memory) wire has constant 12 V.
 - Each stereo button can have a double-press action as well as a hold (the stereo times holds itself).
 - When the stereo's Bluetooth disconnects, the app closes its screens at once, and comes back by itself
   the next time the stereo connects.
@@ -47,6 +62,13 @@ in `docs/PROTOCOL.md` were worked out from the Smart Sync app for compatibility 
   moving (no shortened lists, hidden text or disabled buttons), even though the stereo reports the
   parking brake.
 - **Phone microphone by default.** The stereo has no microphone connected; the stereo mic is an option.
+- **Calls: the stereo or the phone, not half and half.** Car speakers with the phone's microphone was asked for
+  and looked into. Android picks one device for a call's sound and microphone and offers "phone's microphone"
+  only for hearing aids; Smart Sync has no call audio code (its microphone setting is for voice recognition).
+  "On the phone" tells the stereo to drop only its hands-free link to this phone, as Smart Sync's Bluetooth
+  screen can; music, this app and the stereo's buttons stay connected. If the stereo reconnects calls by
+  itself, the app lets go again up to three times per connection. With calls on the stereo, it handles its own
+  buttons during a call; with calls on the phone, the Phone button answers, ends and (held) rejects.
 - **No embedding, no automatic split screen.** Android doesn't let an ordinary app show another app's
   screen inside its own (Android Auto can because it's part of the system). Opening apps beside the car
   screen in split screen was tried (0.7) and dropped: the divider looks poor and no app can set the
